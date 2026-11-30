@@ -3,7 +3,9 @@
 #   2) ~/.codex/config.toml: top-level model (gpt-6.2-sol) + model_reasoning_effort = "max"
 #   3) ~/.codex/AGENTS.md  : block between markers <- pc-settings/codex-global.md
 #   5) ~/.claude/skills/  : skill folders from this repo and a sibling ai-bridge checkout
-# Runs at Claude Code session start (.claude/settings.json) and from 9_*.bat.
+#   6) ../worksheet-design-library: git pull --ff-only
+#   7) Windows scheduled task: run this script at logon + hourly (Codex-only PCs)
+# Runs at Claude Code session start (.claude/settings.json), from 9_*.bat and from the scheduled task.
 # Uses origin/main for rules and updates itself from there (see section 0).
 # Writes only when something differs. Keeps a one-time .bak before the first change.
 # This file is ASCII only (Windows PowerShell 5.1 reads BOM-less files as ANSI).
@@ -464,6 +466,56 @@ try {
     $warnings.Add("Claude skills sync failed: $($_.Exception.Message)")
 } finally {
     if ($skillGitOutput) { Remove-Item -LiteralPath $skillGitOutput -ErrorAction SilentlyContinue }
+}
+
+# ---------- 6) Worksheet design library: fast-forward the sibling checkout (2026-11-30) ----------
+# Worksheet rules point Claude, Codex and Gemini at ../worksheet-design-library. Keep it current.
+# Only a fast-forward: local edits or a diverged branch make git refuse, and nothing is lost.
+try {
+    $libRoot = Join-Path (Split-Path -Parent $repoRoot) 'worksheet-design-library'
+    if (Test-Path -LiteralPath (Join-Path $libRoot '.git')) {
+        if (-not $Local) {
+            $env:GIT_TERMINAL_PROMPT = '0'
+            $libTmp = [IO.Path]::GetTempFileName()
+            try {
+                $libExit = Wait-Git (Start-Git $libRoot @('pull', '-q', '--ff-only', '--no-rebase') $libTmp) 12000
+                if ($libExit -ne 0) { $warnings.Add('worksheet-design-library could not be updated (offline, local edits, or diverged). Using the files on this PC.') }
+            } finally { Remove-Item -LiteralPath $libTmp -ErrorAction SilentlyContinue }
+        }
+    } else {
+        $warnings.Add("worksheet-design-library is not cloned next to cb-messenger ($libRoot). Worksheet rules expect it there.")
+    }
+} catch {
+    $warnings.Add("worksheet-design-library update failed: $($_.Exception.Message)")
+}
+
+# ---------- 7) Scheduled task: run this sync at logon and every hour, without Claude (2026-11-30) ----------
+# Codex reads ~/.codex/AGENTS.md but never runs this script, so a PC that only uses Codex
+# would keep old rules. The task runs hidden (conhost --headless) for the current user only.
+try {
+    $taskName = 'cb-messenger pc-settings sync'
+    $myScript = Join-Path $repoSettingsDir 'sync.ps1'
+    $taskArgs = "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$myScript`""
+    $existing = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+    $same = $existing -and (@($existing.Actions)[0].Arguments -eq $taskArgs) -and (@($existing.Triggers).Count -ge 2)
+    if (-not $same) {
+        $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+        $action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument $taskArgs -WorkingDirectory $repoRoot
+        $hourly = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Hours 1)
+        $logon = New-ScheduledTaskTrigger -AtLogOn -User $me
+        $taskSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -MultipleInstances IgnoreNew
+        $principal = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
+        try {
+            $null = Register-ScheduledTask -TaskName $taskName -Action $action -Trigger @($logon, $hourly) -Settings $taskSettings -Principal $principal -Force -ErrorAction Stop
+        } catch {
+            # Some PCs refuse a logon trigger without admin rights. The hourly trigger still covers it.
+            $null = Register-ScheduledTask -TaskName $taskName -Action $action -Trigger @($hourly) -Settings $taskSettings -Principal $principal -Force -ErrorAction Stop
+            $warnings.Add('Scheduled task registered hourly only (logon trigger needs admin on this PC).')
+        }
+        $changes.Add("Scheduled task '$taskName': rules + worksheet library sync at logon and every hour")
+    }
+} catch {
+    $warnings.Add("Scheduled task setup skipped: $($_.Exception.Message)")
 }
 
 # ---------- report ----------
