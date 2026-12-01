@@ -27,7 +27,7 @@
   모델 이름: 하이드로젠 `gemini-4-hydrogen`, 네온 `gemini-pro-orchestrator-neon`, 카본 `gemini-4-carbon`, 아르곤 `gemini-4-argon`.
   그림을 맡길 때는 지시문에 "Antigravity 내장 `image-generator` 보조 에이전트 사용은 허용(재위임 금지의 예외), 코드로 그리지 말 것"을 적는다(2026-11-27 시험 통과: 결과는 jpg라 png로 바꿔 저장, 크기는 몇 픽셀 다를 수 있음).
   `Provider is not authenticated`가 나오면 다른 도구로 바꾸지 말고 사용자에게 T3에서 Antigravity 로그인을 부탁한다.
-- T3가 아닌 세션에서는 제미나이는 Antigravity 앱에서 사람이 보낸다(ai-bridge, 아래 절). 의뢰서에 `제미나이 모델:` 줄로 모델을 적는다.
+- T3가 아닌 세션에서는 제미나이를 `agy -p`로 바로 부른다(아래 "제미나이 CLI 위임" 절). `agy`가 없는 PC에서만 예전처럼 Antigravity 앱에서 사람이 보낸다(ai-bridge, 아래 절).
 - 프로젝트 폴더의 CLAUDE.md에 다른 기준이 있으면 그쪽을 우선한다.
 
 
@@ -42,7 +42,22 @@
 - T3 Code 세션에서는 `delegate_task`(`codex`)를 우선하고 Sol `reasoningEffort: max`, Astra `xhigh`를 꼭 적는다. Codex가 쓴 파일에 UTF-8 BOM이 붙을 수 있으니 필요하면 "BOM 없는 UTF-8"을 지시한다.
 - 6.2는 최신 Codex CLI가 필요하다("not supported when using Codex with a ChatGPT account" 오류면 `codex --version` 확인 뒤 사용자에게 묻고 PowerShell에서 `codex update`). 그 밖의 모델은 사용자가 지정할 때만, **gpt-6-luna는 사용 금지**(사용자가 콕 집을 때만).
 
-## AI 브릿지 작업 (어느 폴더 세션이든 공통, 2026-11-15)
+### 제미나이 CLI 위임: `agy -p` (2026-12-01)
+- `agy`(Antigravity CLI, `Get-Command agy`로 확인)가 있는 PC에서는 제미나이를 바로 부른다. 작업 폴더로 `Push-Location`(작업 공간 = 현재 폴더, 다른 폴더는 `--add-dir`) 뒤 `agy -p $p --model <모델> [--effort high] --mode accept-edits --output-format json --print-timeout 0`을 백그라운드로. 읽기 전용 리뷰는 `--mode plan`.
+- 지시문은 스크래치패드 파일에 쓰고 `$p = Get-Content 파일 -Raw -Encoding utf8`로 넘긴다. `-p -`나 파이프(표준 입력)는 안 읽는다.
+- 모델: 하이드로젠 `gemini-4-hydrogen-high`, 카본 `gemini-4-carbon-high`, 네온 `gemini-pro-orchestrator-neon`, 아르곤 `gemini-pro-orchestrator-argon`. 오케스트레이터 모델은 `--effort`를 붙이면 오류라 뺀다. 목록은 `agy models`.
+- 결과 JSON의 `status`가 `SUCCESS`인지 보고 `response`만 읽는다. 끝나면 `git status`·`git diff --stat`으로 허용한 파일만 바뀌었는지 확인한다.
+- 그림은 네온에게: 지시문에 "image-generator 결과를 끝까지 기다려 저장하기 전에는 답을 마치지 말 것"을 꼭 적는다(안 적으면 '기다리는 중'이라 답하고 파일 없이 끝남, 그때는 `-r <conversation_id>`로 이어 저장시킨다). `--mode accept-edits`는 명령 실행이 막혀 jpg→png 변환을 못 할 수 있으니 그림 의뢰는 `--mode`를 뺀다(`--mode auto`는 이 계정에서 안 됨).
+
+### AI 협업 브릿지 `cc-bridge` (2026-12-01)
+- 원본은 구글 드라이브 `내 드라이브\AI도구\cc-bridge\`(공개 저장소에는 올리지 않음), PC에 까는 자리는 본체 `~\.local\share\cc-bridge\` + 짧은 이름 `~\.local\bin\cc-bridge.cmd`.
+- **설치 확인**: 브릿지가 필요할 때 `Get-Command cc-bridge`가 없고 드라이브에 그 폴더가 있으면, 그 폴더의 `설치방법.md`대로 복사·짧은 이름 만들기 후 `cc-bridge doctor --ping`으로 확인하고 사용자에게 알린다(드라이브 폴더에서 바로 실행하지 않음). 브릿지를 고치면 PC 사본과 드라이브 원본을 같이 고친다.
+- `cc-bridge`가 있는 PC에서는 Codex와 협업·교차검증할 때 이것을 쓴다: `cc-bridge ask --agent <codex|agy|claude> --cwd "<작업폴더>" "<요청>"`(긴 지시는 `--prompt-file`, 기록은 `--save`·`--out "<경로.md>"`).
+- 항상 읽기 전용으로 돌린다. 사용자가 파일 수정을 명시적으로 요청했을 때만 `--allow-write`.
+- `parallel`·`crosscheck`·`debate`는 사용자가 직접 요청할 때만. 브릿지가 띄운 AI 안에서는 다시 브릿지를 못 부른다(`CC_BRIDGE_DEPTH`, 종료 코드 3).
+
+## AI 브릿지 작업 (2026-11-15, 2026-12-01부터 보관용)
+- **새 작업에는 쓰지 않는다** (2026-12-01 사용자 결정, `agy -p`·`cc-bridge`로 대신). 옛 T번호 기록은 지우지 않고, 지난 결정의 근거를 찾을 때나 사용자가 "브릿지 T번호 검토해 줘"처럼 콕 집을 때만 읽는다. `agy`가 없는 PC에서 제미나이에게 맡길 때만 아래 방식을 쓴다.
 - 제미나이(Antigravity)에게 작업을 나눌 때는 비공개 저장소 `ai-bridge`(보통 `~/projects/ai-bridge`)를 쓴다. 프로젝트 저장소에는 협업 파일을 만들지 않는다.
 - 작업 명세·보고는 `ai-bridge/projects/<프로젝트>/tasks/T번호/`. 새 작업을 만들면 `ai-bridge/CURRENT_TASK.txt`를 갱신한다.
 - 제미나이에게 보낼 작업을 만든 **즉시** 백그라운드로 `python tools/claude/wait_argon.py projects/<프로젝트>/tasks/T번호`(ai-bridge에서)를 띄우고, READY면 바로 검토한다.
