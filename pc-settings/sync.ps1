@@ -2,6 +2,7 @@
 #   1) ~/.claude/CLAUDE.md : block between markers <- pc-settings/claude-global.md
 #   2) ~/.codex/config.toml: top-level model (gpt-6.2-sol) + model_reasoning_effort = "max"
 #   3) ~/.codex/AGENTS.md  : block between markers <- pc-settings/codex-global.md
+#  3b) ~/.gemini/config/GEMINI.md: block between markers <- pc-settings/gemini-global.md
 #   5) Personal skills for Claude, Codex and agy from ../agent-skills, per skills.json
 #   6) ../worksheet-design-library: git pull --ff-only
 #   7) Windows scheduled task: run this script at logon + hourly (Codex-only PCs)
@@ -284,6 +285,12 @@ try {
 # Codex reads ~/.codex/AGENTS.md for every session (Desktop, CLI, and calls from Claude Code).
 if (Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.codex')) {
     Sync-Block 'codex-global.md' (Join-Path $env:USERPROFILE '.codex') 'AGENTS.md' '~/.codex/AGENTS.md'
+}
+
+# ---------- 3b) Gemini (agy / Antigravity) global GEMINI.md (2026-12-05) ----------
+# agy reads ~/.gemini/config/GEMINI.md for every session. Only on PCs where that folder exists.
+if (Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.gemini\config')) {
+    Sync-Block 'gemini-global.md' (Join-Path $env:USERPROFILE '.gemini\config') 'GEMINI.md' '~/.gemini/config/GEMINI.md'
 }
 
 # ---------- 4) Global Claude hook: run this script at every Claude Code start (2026-11-20) ----------
