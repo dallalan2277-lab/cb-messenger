@@ -4,6 +4,7 @@
 #   3) ~/.codex/AGENTS.md  : block between markers <- pc-settings/codex-global.md
 #  3b) ~/.gemini/config/GEMINI.md: block between markers <- pc-settings/gemini-global.md
 #   5) Personal skills for Claude, Codex and agy from ../agent-skills, per skills.json
+#  5b) T3 Code workflows into ~/.t3/workflows (or T3CODE_WORKFLOWS) from ../agent-skills, per workflows.json
 #   6) ../worksheet-design-library: git pull --ff-only
 #   7) Windows scheduled task: run this script at logon + hourly (Codex-only PCs)
 # Runs at Claude Code session start (.claude/settings.json), from 9_*.bat and from the scheduled task.
@@ -352,7 +353,7 @@ function Test-InvalidSkillPathPart([string]$part) {
 
 function Copy-SkillFile([string]$source, [string]$target, [string]$label) {
     $exists = [IO.File]::Exists($target)
-    if ([IO.Path]::GetExtension($target) -in @('.md', '.txt', '.py', '.ps1', '.js', '.json', '.yml', '.yaml', '.toml')) {
+    if ([IO.Path]::GetExtension($target) -in @('.md', '.txt', '.py', '.ps1', '.js', '.ts', '.mts', '.mjs', '.json', '.yml', '.yaml', '.toml')) {
         $new = [IO.File]::ReadAllText($source, $utf8).Replace("`r`n", "`n")
         if ($exists) {
             $old = [IO.File]::ReadAllText($target, $utf8).Replace("`r`n", "`n")
@@ -554,6 +555,132 @@ try {
     $warnings.Add($_.Exception.Message)
 } finally {
     if ($skillGitOutput) { Remove-Item -LiteralPath $skillGitOutput -ErrorAction SilentlyContinue }
+}
+
+# ---------- 5b) T3 Code workflows from agent-skills ----------
+$wfGitOutput = $null
+try {
+    if ($skillsUsesGit -and ($Local -or $SkillsFallback -ne 'Missing')) {
+        $wfTargetDir = $null
+        $wfTargetLabel = '~/.t3/workflows'
+        if ($env:T3CODE_WORKFLOWS -and $env:T3CODE_WORKFLOWS.Trim() -ne '') {
+            $wfTargetDir = $env:T3CODE_WORKFLOWS.Trim()
+            $wfTargetLabel = $wfTargetDir
+        } else {
+            $t3Home = if ($env:T3CODE_HOME -and $env:T3CODE_HOME.Trim() -ne '') {
+                $env:T3CODE_HOME.Trim()
+            } else {
+                Join-Path $env:USERPROFILE '.t3'
+            }
+            if (Test-Path -LiteralPath $t3Home) {
+                $t3HomeItem = Get-Item -LiteralPath $t3Home -Force -ErrorAction SilentlyContinue
+                if ($t3HomeItem -and ($t3HomeItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                    $warnings.Add("T3 home uses a symlink or junction. Skipped workflows sync: $t3Home")
+                } else {
+                    $wfTargetDir = Join-Path $t3Home 'workflows'
+                }
+            }
+        }
+
+        if ($wfTargetDir) {
+            $wfManifestPath = Join-Path $skillsRoot 'workflows.json'
+            $hasWfManifest = $false
+            if ($skillsRevision) {
+                $wfGitOutput = [IO.Path]::GetTempFileName()
+                if ((Invoke-Git $skillsRoot @('cat-file', '-e', "${skillsRevision}:workflows.json")) -eq 0) {
+                    if ((Invoke-Git $skillsRoot @('cat-file', 'blob', "${skillsRevision}:workflows.json") $wfGitOutput) -ne 0) {
+                        throw 'Could not read workflows.json from agent-skills origin/main.'
+                    }
+                    $wfManifestPath = $wfGitOutput
+                    $hasWfManifest = $true
+                }
+            } else {
+                if (Test-Path -LiteralPath $wfManifestPath) {
+                    $wfManifestItem = Get-Item -LiteralPath $wfManifestPath -Force -ErrorAction SilentlyContinue
+                    if ($wfManifestItem -and ($wfManifestItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                        throw 'agent-skills/workflows.json is a symlink or junction. Skipped.'
+                    }
+                    $hasWfManifest = $true
+                }
+            }
+
+            if ($hasWfManifest) {
+                $wfTargetItem = Get-Item -LiteralPath $wfTargetDir -Force -ErrorAction SilentlyContinue
+                if ($wfTargetItem -and ($wfTargetItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                    throw "$wfTargetLabel uses a symlink or junction. Skipped."
+                }
+
+                $wfText = [IO.File]::ReadAllText($wfManifestPath, $utf8)
+                try { $wfManifest = ConvertFrom-Json -InputObject $wfText }
+                catch { throw 'Invalid agent-skills/workflows.json. Could not parse JSON.' }
+                if (-not $wfText.TrimStart().StartsWith('{') -or $wfManifest -isnot [pscustomobject] -or
+                    ($wfManifest.version -isnot [int] -and $wfManifest.version -isnot [long]) -or $wfManifest.version -ne 1 -or
+                    $wfManifest.workflows -isnot [pscustomobject]) {
+                    throw 'Invalid agent-skills/workflows.json. Expected version 1 and workflows object.'
+                }
+
+                $wfSourceDir = Join-Path $skillsRoot 'workflows'
+                if (-not $skillsRevision) {
+                    $wfSourceItem = Get-Item -LiteralPath $wfSourceDir -Force -ErrorAction SilentlyContinue
+                    if ($wfSourceItem -and ($wfSourceItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                        throw 'agent-skills/workflows is a symlink or junction. Skipped.'
+                    }
+                }
+
+                foreach ($wfEntry in ($wfManifest.workflows.PSObject.Properties | Sort-Object Name)) {
+                    $wfName = $wfEntry.Name
+                    if ($wfName -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9._-]*\.ts\z' -or
+                        $wfName.Contains('..') -or (Test-InvalidSkillPathPart $wfName)) {
+                        $warnings.Add("Invalid workflow file name '$wfName'. Skipped.")
+                        continue
+                    }
+                    if ($wfEntry.Value -isnot [pscustomobject] -or -not ($wfEntry.Value.enabled -eq $true)) {
+                        continue
+                    }
+
+                    $targetFile = Join-Path $wfTargetDir $wfName
+                    $targetFileItem = Get-Item -LiteralPath $targetFile -Force -ErrorAction SilentlyContinue
+                    if ($targetFileItem -and ($targetFileItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                        $warnings.Add("$wfTargetLabel/$wfName is a symlink or junction. Skipped.")
+                        continue
+                    }
+
+                    $srcFile = $null
+                    if ($skillsRevision) {
+                        if ((Invoke-Git $skillsRoot @('cat-file', 'blob', "${skillsRevision}:workflows/$wfName") $wfGitOutput) -ne 0) {
+                            $warnings.Add("Could not read agent-skills/workflows/$wfName from origin/main.")
+                            continue
+                        }
+                        $srcFile = $wfGitOutput
+                    } else {
+                        $localWf = Join-Path $wfSourceDir $wfName
+                        $localWfItem = Get-Item -LiteralPath $localWf -Force -ErrorAction SilentlyContinue
+                        if (-not $localWfItem -or $localWfItem.PSIsContainer) {
+                            $warnings.Add("Workflow file missing: agent-skills/workflows/$wfName. Skipped.")
+                            continue
+                        }
+                        if ($localWfItem.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                            $warnings.Add("agent-skills/workflows/$wfName is a symlink or junction. Skipped.")
+                            continue
+                        }
+                        $srcFile = $localWf
+                    }
+
+                    try {
+                        if (Copy-SkillFile $srcFile $targetFile "$wfTargetLabel/$wfName") {
+                            $changes.Add("$wfTargetLabel/$wfName updated from agent-skills")
+                        }
+                    } catch {
+                        $warnings.Add("$wfTargetLabel/$wfName sync failed: $($_.Exception.Message)")
+                    }
+                }
+            }
+        }
+    }
+} catch {
+    $warnings.Add("T3 workflows sync failed: $($_.Exception.Message)")
+} finally {
+    if ($wfGitOutput) { Remove-Item -LiteralPath $wfGitOutput -ErrorAction SilentlyContinue }
 }
 
 # ---------- 6) Worksheet design library: fast-forward the sibling checkout (2026-11-30) ----------
