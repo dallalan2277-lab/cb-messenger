@@ -2,7 +2,7 @@
 #   1) ~/.claude/CLAUDE.md : block between markers <- pc-settings/claude-global.md
 #   2) ~/.codex/config.toml: top-level model (gpt-6.2-sol) + model_reasoning_effort = "max"
 #   3) ~/.codex/AGENTS.md  : block between markers <- pc-settings/codex-global.md
-#   5) ~/.claude/skills/  : skill folders from this repo and a sibling ai-bridge checkout
+#   5) Personal skills for Claude, Codex and agy from ../agent-skills, per skills.json
 #   6) ../worksheet-design-library: git pull --ff-only
 #   7) Windows scheduled task: run this script at logon + hourly (Codex-only PCs)
 # Runs at Claude Code session start (.claude/settings.json), from 9_*.bat and from the scheduled task.
@@ -17,6 +17,10 @@ param(
     [ValidatePattern('^[0-9a-f]{40}([0-9a-f]{24})?$')]
     [string]$OriginMainRevision,
     [ValidatePattern('^[0-9a-f]{40}([0-9a-f]{24})?$')]
+    [string]$SkillsMainRevision,
+    [ValidateSet('Local', 'Missing')]
+    [string]$SkillsFallback,
+    # Ignored. Older scripts (before 2026-12-05) pass it when they hand over to this one.
     [string]$BridgeMainRevision
 )
 
@@ -41,8 +45,10 @@ function Normalize([string]$s) { return ($s -replace "`r`n", "`n").Trim() }
 if ($repoRoot) { $repoRoot = (Resolve-Path -LiteralPath $repoRoot).ProviderPath }
 else { $repoRoot = Split-Path -Parent $PSScriptRoot }
 $repoSettingsDir = Join-Path $repoRoot 'pc-settings'
-$bridgeRoot = Join-Path (Split-Path -Parent $repoRoot) 'ai-bridge'
-$bridgeUsesGit = Test-Path -LiteralPath (Join-Path $bridgeRoot '.git')
+$repoParent = Split-Path -Parent $repoRoot
+$skillsRoot = Join-Path $repoParent 'agent-skills'
+$skillsGitMarker = Join-Path $skillsRoot '.git'
+$skillsUsesGit = Test-Path -LiteralPath $skillsGitMarker
 
 function Start-Git([string]$gitRoot, [string[]]$gitArgs, [string]$outputPath) {
     $p = [Diagnostics.Process]::new()
@@ -103,22 +109,33 @@ function Get-OriginMainRevision([string]$gitRoot) {
 }
 
 $remoteRevision = $null
-$bridgeRevision = $null
+$skillsRevision = $null
 if (-not $Local) {
     $env:GIT_TERMINAL_PROMPT = '0'
+    # agent-skills is private: never pop up a Git Credential Manager window at session start.
+    $env:GCM_INTERACTIVE = 'never'
     $remoteRevision = $OriginMainRevision
-    $bridgeRevision = $BridgeMainRevision
-    if (-not $remoteRevision) {
-        # Start both fetches before waiting so slow remotes share the hook's time budget.
-        $fetchArgs = @('fetch', '-q', '--no-tags', '--refmap=', 'origin', '+refs/heads/main:refs/remotes/origin/main')
-        $repoFetch = Start-Git $repoRoot $fetchArgs
-        $bridgeFetch = if ($bridgeUsesGit) { Start-Git $bridgeRoot $fetchArgs }
-        $null = Wait-Git $repoFetch 15000
-        $bridgeFetchExit = Wait-Git $bridgeFetch 15000
+    $skillsRevision = $SkillsMainRevision
+    # Start both repositories' Git commands before waiting.
+    $fetchArgs = @('fetch', '-q', '--no-tags', '--refmap=', 'origin', '+refs/heads/main:refs/remotes/origin/main')
+    $repoFetch = if (-not $remoteRevision) { Start-Git $repoRoot $fetchArgs }
+    $selectSkillsSource = -not $skillsRevision -and -not $SkillsFallback
+    # No automatic clone: it can outlast the session-start hook's time limit. A missing checkout only warns.
+    $skillsRun = if ($selectSkillsSource -and $skillsUsesGit) { Start-Git $skillsRoot $fetchArgs }
+    if (-not $remoteRevision) { $null = Wait-Git $repoFetch 15000 }
+    if ($selectSkillsSource) {
+        if ($skillsUsesGit) {
+            $null = Wait-Git $skillsRun 15000
+            # Offline, the cached origin/main is still newer than (or equal to) the working tree.
+            $skillsRevision = Get-OriginMainRevision $skillsRoot
+        }
+        if (-not $skillsUsesGit) { $SkillsFallback = 'Missing' }
+        elseif (-not $skillsRevision) { $SkillsFallback = 'Local' }
+    }
 
-        # The main repo can use its cached ref offline. ai-bridge falls back to its local files.
+    if (-not $OriginMainRevision) {
+        # The main repo can use its cached ref offline.
         $remoteRevision = Get-OriginMainRevision $repoRoot
-        if ($bridgeFetchExit -eq 0) { $bridgeRevision = Get-OriginMainRevision $bridgeRoot }
 
         if ($remoteRevision) {
             $remoteScript = Join-Path ([IO.Path]::GetTempPath()) "cb-messenger-sync-$([Guid]::NewGuid()).ps1"
@@ -129,7 +146,8 @@ if (-not $Local) {
                     $downloaded = [IO.File]::ReadAllText($remoteScript, $utf8).Replace("`r`n", "`n")
                     if (-not $running.Equals($downloaded, [StringComparison]::Ordinal)) {
                         $scriptArgs = @('-RepoRoot', $repoRoot, '-OriginMainRevision', $remoteRevision)
-                        if ($bridgeRevision) { $scriptArgs += @('-BridgeMainRevision', $bridgeRevision) }
+                        if ($skillsRevision) { $scriptArgs += @('-SkillsMainRevision', $skillsRevision) }
+                        else { $scriptArgs += @('-SkillsFallback', $SkillsFallback) }
                         try {
                             & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $remoteScript @scriptArgs
                             exit $LASTEXITCODE
@@ -316,8 +334,16 @@ try {
     $warnings.Add("Global hook setup skipped (settings.json left as is): $($_.Exception.Message)")
 }
 
-# ---------- 5) Claude personal skills ----------
-function Copy-SkillFile([string]$source, [string]$target) {
+# ---------- 5) Personal skills from agent-skills ----------
+$invalidSkillPathChars = [IO.Path]::GetInvalidFileNameChars()
+
+function Test-InvalidSkillPathPart([string]$part) {
+    return ($part -eq '' -or $part.Length -gt 255 -or $part.IndexOfAny($invalidSkillPathChars) -ge 0 -or
+        $part.EndsWith('.') -or $part.EndsWith(' ') -or
+        $part -match '^(CON(IN\$|OUT\$)?|PRN|AUX|NUL|(COM|LPT)[1-9\u00b9\u00b2\u00b3]) *(\.|\z)')
+}
+
+function Copy-SkillFile([string]$source, [string]$target, [string]$label) {
     $exists = [IO.File]::Exists($target)
     if ([IO.Path]::GetExtension($target) -in @('.md', '.txt', '.py', '.ps1', '.js', '.json', '.yml', '.yaml', '.toml')) {
         $new = [IO.File]::ReadAllText($source, $utf8).Replace("`r`n", "`n")
@@ -332,71 +358,72 @@ function Copy-SkillFile([string]$source, [string]$target) {
             $bytes, [IO.File]::ReadAllBytes($target))) { return $false }
     }
 
+    if ($exists) {
+        $backup = Get-Item -LiteralPath "$target.bak" -Force -ErrorAction SilentlyContinue
+        if ($backup -and ($backup.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            $warnings.Add("$label.bak is a symlink or junction. Skipped.")
+            return $false
+        }
+    }
     $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $target))
     Backup-Once $target
     [IO.File]::WriteAllBytes($target, $bytes)
     return $true
 }
 
-function Add-LocalSkillFiles([string]$dir, [string]$prefix, [hashtable]$files) {
+function Add-LocalSkillFiles([string]$dir, [string]$label, [string]$prefix, [hashtable]$files) {
     foreach ($item in (Get-ChildItem -LiteralPath $dir -Force)) {
-        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
         $relative = $prefix + $item.Name
-        if ($item.PSIsContainer) { Add-LocalSkillFiles $item.FullName "$relative/" $files }
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            $warnings.Add("$label/$relative is a symlink or junction. Skipped.")
+            continue
+        }
+        if ($item.PSIsContainer) { Add-LocalSkillFiles $item.FullName $label "$relative/" $files }
         else { $files[$relative] = $item.FullName }
     }
 }
 
-function Get-RemoteSkills([string]$gitRoot, [string]$skillPath, [string]$revision, [string]$sourceLabel) {
+function Get-RemoteSkills([string]$outputPath) {
     $skills = @{}
-    if ((Invoke-Git $gitRoot @('ls-tree', '-r', '-z', $revision, '--', $skillPath) $skillGitOutput) -ne 0) {
-        $warnings.Add("Could not list Claude skills from $sourceLabel origin/main.")
-        return $skills
+    if ((Invoke-Git $skillsRoot @('ls-tree', '-r', '-z', $skillsRevision, '--', 'skills/') $outputPath) -ne 0) {
+        throw 'Could not list skills from agent-skills origin/main.'
     }
 
     # NUL separators preserve spaces and Unicode. Only regular Git blobs are copied.
-    $pathPattern = [regex]::Escape($skillPath)
-    $entryPattern = "^100[0-7]{3} blob ([0-9a-f]+)`t$pathPattern/([^/]+)/(.+)$"
-    $invalidNameChars = [IO.Path]::GetInvalidFileNameChars()
-    foreach ($entry in [IO.File]::ReadAllText($skillGitOutput, $utf8).Split([char]0)) {
+    $entryPattern = '(?s)\A100[0-7]{3} blob ([0-9a-f]+)\tskills/([a-z0-9][a-z0-9-]*)/(.+)\z'
+    foreach ($entry in [IO.File]::ReadAllText($outputPath, $utf8).Split([char]0)) {
         if ($entry -cnotmatch $entryPattern) { continue }
         $objectId = $Matches[1]
         $name = $Matches[2]
         $relative = $Matches[3]
-        $invalidParts = @((@($name) + $relative.Split('/')) | Where-Object {
-            $_ -eq '' -or $_.IndexOfAny($invalidNameChars) -ge 0 -or $_.EndsWith('.') -or $_.EndsWith(' ')
-        })
-        if ($invalidParts.Count -gt 0) {
-            $warnings.Add("Skill file has an invalid Windows path. Skipped: $skillPath/$name/$relative")
-            continue
-        }
         if (-not $skills.ContainsKey($name)) { $skills[$name] = @{} }
         $skills[$name][$relative] = $objectId
     }
     return $skills
 }
 
-function Sync-Skill([string]$name, [string]$sourceRoot, [string]$sourceLabel, [hashtable]$files, [string]$gitRoot) {
-    $label = "~/.claude/skills/$name"
-    $targetDir = Join-Path $claudeSkillsDir $name
+function Sync-Skill([string]$name, [string]$agentPath, [hashtable]$files, [string]$gitOutput) {
+    $label = "~/$agentPath/$name"
+    $targetDir = $env:USERPROFILE
     $updated = $false
     try {
-        $item = Get-Item -LiteralPath $targetDir -Force -ErrorAction SilentlyContinue
-        if ($item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-            $warnings.Add("$label is a symlink or junction. Skipped.")
-            return
-        }
-
-        if (-not $gitRoot) {
-            $localDir = Get-Item -LiteralPath (Join-Path $sourceRoot $name) -Force -ErrorAction SilentlyContinue
-            if (-not $localDir -or ($localDir.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
-            Add-LocalSkillFiles $localDir.FullName '' $files
+        foreach ($part in ($agentPath.Split('/') + $name)) {
+            $targetDir = Join-Path $targetDir $part
+            $item = Get-Item -LiteralPath $targetDir -Force -ErrorAction SilentlyContinue
+            if ($item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                $warnings.Add("$label uses a symlink or junction. Skipped: $targetDir")
+                return
+            }
         }
 
         :skillFiles foreach ($relative in ($files.Keys | Sort-Object)) {
             # A nested link can also redirect a write outside the skill.
             $target = $targetDir
             foreach ($part in $relative.Split('/')) {
+                if (Test-InvalidSkillPathPart $part) {
+                    $warnings.Add("$label/$relative has an invalid Windows path. Skipped.")
+                    continue skillFiles
+                }
                 $target = Join-Path $target $part
                 $item = Get-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
                 if ($item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -406,64 +433,118 @@ function Sync-Skill([string]$name, [string]$sourceRoot, [string]$sourceLabel, [h
             }
 
             $source = $files[$relative]
-            if ($gitRoot) {
-                if ((Invoke-Git $gitRoot @('cat-file', 'blob', $source) $skillGitOutput) -ne 0) {
-                    $warnings.Add("Could not read $label/$relative from $sourceLabel origin/main.")
+            if ($gitOutput) {
+                if ((Invoke-Git $skillsRoot @('cat-file', 'blob', $source) $gitOutput) -ne 0) {
+                    $warnings.Add("Could not read $label/$relative from agent-skills origin/main.")
                     continue
                 }
-                $source = $skillGitOutput
+                $source = $gitOutput
             }
             if (-not [IO.File]::Exists($source)) { continue }
-            if (Copy-SkillFile $source $target) { $updated = $true }
+            try {
+                if (Copy-SkillFile $source $target "$label/$relative") { $updated = $true }
+            } catch {
+                $warnings.Add("$label/$relative sync failed: $($_.Exception.Message)")
+            }
         }
     } catch {
         $warnings.Add("$label sync failed: $($_.Exception.Message)")
     } finally {
-        if ($updated) { $changes.Add("$label updated from $sourceLabel") }
+        if ($updated) { $changes.Add("$label updated from agent-skills") }
     }
 }
 
 $skillGitOutput = $null
 try {
-    $claudeSkillsDir = Join-Path $env:USERPROFILE '.claude\skills'
-    $skillsDirItem = Get-Item -LiteralPath $claudeSkillsDir -Force -ErrorAction SilentlyContinue
-    if ($skillsDirItem -and ($skillsDirItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-        throw '~/.claude/skills is a symlink or junction. Skipped.'
+    if (-not $skillsUsesGit -or (-not $Local -and $SkillsFallback -eq 'Missing')) {
+        throw 'agent-skills is not cloned next to cb-messenger (../agent-skills); skills were not updated. Run in that parent folder: gh repo clone dallalan2277-lab/agent-skills'
     }
 
-    if ($remoteRevision -or $bridgeRevision) { $skillGitOutput = [IO.Path]::GetTempFileName() }
-    $sources = @(
-        @{ Root = $repoRoot; Path = '.claude/skills'; Label = 'cb-messenger'; Revision = $remoteRevision }
-        @{ Root = $bridgeRoot; Path = 'tools/claude/skills'; Label = 'ai-bridge'; Revision = $bridgeRevision }
-    )
-    $usedNames = @{}
-    foreach ($source in $sources) {
-        $sourceDir = Join-Path $source.Root $source.Path
-        $gitRoot = $null
-        if ($source.Revision) {
-            $gitRoot = $source.Root
-            $skills = Get-RemoteSkills $gitRoot $source.Path $source.Revision $source.Label
+    $manifestPath = Join-Path $skillsRoot 'skills.json'
+    if ($skillsRevision) {
+        $skillGitOutput = [IO.Path]::GetTempFileName()
+        if ((Invoke-Git $skillsRoot @('cat-file', 'blob', "${skillsRevision}:skills.json") $skillGitOutput) -ne 0) {
+            throw 'Could not read skills.json from agent-skills origin/main.'
+        }
+        $manifestPath = $skillGitOutput
+    } else {
+        if (-not $Local) { $warnings.Add('Could not get origin/main for agent-skills. Using the files on this PC.') }
+        $item = Get-Item -LiteralPath $manifestPath -Force -ErrorAction SilentlyContinue
+        if ($item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'agent-skills/skills.json is a symlink or junction. Skipped.'
+        }
+    }
+
+    $manifestText = [IO.File]::ReadAllText($manifestPath, $utf8)
+    try { $manifest = ConvertFrom-Json -InputObject $manifestText }
+    catch { throw 'Invalid agent-skills/skills.json. Could not parse JSON.' }
+    if (-not $manifestText.TrimStart().StartsWith('{') -or $manifest -isnot [pscustomobject] -or
+        ($manifest.version -isnot [int] -and $manifest.version -isnot [long]) -or $manifest.version -ne 1 -or
+        $manifest.agents -isnot [pscustomobject] -or $manifest.skills -isnot [pscustomobject]) {
+        throw 'Invalid agent-skills/skills.json. Expected version 1 and agents and skills objects.'
+    }
+
+    # The top-level agents object documents the directories. Install paths are fixed here.
+    $agentPaths = @{ claude = '.claude/skills'; codex = '.agents/skills'; agy = '.gemini/config/skills' }
+    $skillAgents = @{}
+    foreach ($skill in $manifest.skills.PSObject.Properties) {
+        $name = $skill.Name
+        if ($name -cnotmatch '\A[a-z0-9][a-z0-9-]*\z' -or (Test-InvalidSkillPathPart $name)) {
+            $warnings.Add("Invalid skill name '$name'. Skipped.")
+            continue
+        }
+        $agents = $skill.Value.agents
+        if ($skill.Value -isnot [pscustomobject] -or $agents -isnot [array] -or
+            @($agents | Where-Object { $_ -isnot [string] }).Count -gt 0) {
+            throw "Invalid agent-skills/skills.json. Expected an agents list for '$name'."
+        }
+        $skillAgents[$name] = @(
+            foreach ($agent in ($agents | Sort-Object -CaseSensitive -Unique)) {
+                if ($agent -cin $agentPaths.Keys) { $agent }
+                else { $warnings.Add("Unknown agent '$agent' for skill '$name'. Skipped.") }
+            }
+        )
+    }
+
+    $sourceDir = Join-Path $skillsRoot 'skills'
+    if ($skillsRevision) {
+        $remoteSkills = Get-RemoteSkills $skillGitOutput
+    } else {
+        $sourceItem = Get-Item -LiteralPath $sourceDir -Force -ErrorAction SilentlyContinue
+        if ($sourceItem -and ($sourceItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'agent-skills/skills is a symlink or junction. Skipped.'
+        }
+    }
+
+    foreach ($name in ($skillAgents.Keys | Sort-Object)) {
+        $sourceLabel = "agent-skills/skills/$name"
+        if ($skillsRevision) {
+            $files = $remoteSkills[$name]
         } else {
-            $skills = @{}
-            $item = Get-Item -LiteralPath $sourceDir -Force -ErrorAction SilentlyContinue
-            if ($item -and $item.PSIsContainer -and -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-                foreach ($dir in (Get-ChildItem -LiteralPath $sourceDir -Directory -Force)) {
-                    if (-not ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $skills[$dir.Name] = @{} }
+            $files = @{}
+            $localDir = Get-Item -LiteralPath (Join-Path $sourceDir $name) -Force -ErrorAction SilentlyContinue
+            if ($localDir -and ($localDir.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                $warnings.Add("$sourceLabel is a symlink or junction. Skipped.")
+                continue
+            }
+            if ($localDir -and $localDir.PSIsContainer) {
+                try { Add-LocalSkillFiles $localDir.FullName $sourceLabel '' $files }
+                catch {
+                    $warnings.Add("Could not list files in ${sourceLabel}: $($_.Exception.Message)")
+                    continue
                 }
             }
         }
-
-        foreach ($name in ($skills.Keys | Sort-Object)) {
-            if ($usedNames.ContainsKey($name)) {
-                $warnings.Add("Claude skill '$name' is in both repositories. Using cb-messenger.")
-            } else {
-                $usedNames[$name] = $true
-                Sync-Skill $name $sourceDir $source.Label $skills[$name] $gitRoot
-            }
+        if (-not $files -or $files.Count -eq 0) {
+            $warnings.Add("No files found in $sourceLabel/. Skipped.")
+            continue
+        }
+        foreach ($agent in $skillAgents[$name]) {
+            Sync-Skill $name $agentPaths[$agent] $files $skillGitOutput
         }
     }
 } catch {
-    $warnings.Add("Claude skills sync failed: $($_.Exception.Message)")
+    $warnings.Add($_.Exception.Message)
 } finally {
     if ($skillGitOutput) { Remove-Item -LiteralPath $skillGitOutput -ErrorAction SilentlyContinue }
 }
@@ -519,12 +600,9 @@ try {
 }
 
 # ---------- report ----------
-# Report local fallbacks only when settings were applied, so offline starts stay quiet.
-if ($changes.Count -gt 0 -and -not $Local) {
-    if (-not $remoteRevision) { $warnings.Add('No origin/main ref for cb-messenger. Used the files on this PC.') }
-    if ($bridgeUsesGit -and -not $bridgeRevision) {
-        $warnings.Add('Could not get origin/main for ai-bridge. Used the files on this PC.')
-    }
+# Report the main repo fallback only when settings were applied.
+if ($changes.Count -gt 0 -and -not $Local -and -not $remoteRevision) {
+    $warnings.Add('No origin/main ref for cb-messenger. Used the files on this PC.')
 }
 foreach ($c in $changes) { Write-Output "[pc-settings] $c" }
 foreach ($w in $warnings) { Write-Output "[pc-settings] WARNING: $w" }
