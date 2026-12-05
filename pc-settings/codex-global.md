@@ -22,6 +22,9 @@
 - 학습지·수업 화면을 새로 만들거나 크게 고칠 때는 어느 폴더에서 시작했든 `~/projects/classroom-hub/AGENTS.md`의 "학습지·수업 화면 제작 공통 규칙" 절을 먼저 읽고 따른다(규칙은 그 파일 한 곳에만 있다).
 - 디자인 참고 자료는 `~/projects/worksheet-design-library` 폴더에 있다(PC 설정 맞추기가 시작할 때·1시간마다 새로 받아 옴). 이 폴더가 없으면 사용자에게 알린다.
 
+## T3 Code에서 일할 때 (2026-12-05)
+- 총괄이든 위임받은 워커든 `t3-orchestration` 스킬을 따른다(역할·Workflows·공유 MD·검수·재개). 이 스킬과 개인 스킬의 원본은 비공개 저장소 `agent-skills`이고, 깔린 사본은 직접 고치지 않는다.
+
 ## 다른 AI와 협업: `cc-bridge` (2026-12-01)
 - Claude나 제미나이(agy)의 의견·리뷰·교차검증이 필요하면 `cc-bridge ask --agent <claude|agy> --cwd "<작업폴더>" "<요청>"`으로 부른다. 긴 요청은 `--prompt-file <파일>`, 기록은 `--out "<경로.md>"`.
 - 항상 읽기 전용으로 부른다. 사용자가 파일 수정을 분명히 요청했을 때만 `--allow-write`.

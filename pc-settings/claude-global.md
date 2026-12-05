@@ -68,6 +68,7 @@
 ## 개인 스킬 (2026-12-05)
 - Claude·Codex·제미나이 개인 스킬의 원본은 비공개 저장소 `agent-skills`(보통 `~/projects/agent-skills`) 한 곳이다. 스킬을 만들거나 고칠 때는 그 저장소에서 고치고 커밋·푸시한다. 각 AI의 스킬 폴더(`~/.claude/skills`, `~/.agents/skills`, `~/.gemini/config/skills`)를 직접 고치지 않는다(다음 동기화 때 덮어써짐).
 - 어느 AI에 깔지는 그 저장소의 `skills.json`, 목록과 이유는 `README.md`. 멈출 스킬은 `_paused/`로 옮긴다(이미 깔린 사본은 손으로 지움).
+- **T3 Code에서 일할 때**(총괄이든 위임받은 워커든)는 `t3-orchestration` 스킬을 따른다(역할·Workflows·공유 MD·검수·재개, 2026-12-05). 모델 선택·`delegate_task` 매개변수는 이 문서의 표대로.
 
 ## 업무현황판 (구글 드라이브, 모든 PC 공통, 2026-11-20)
 - 위치: 구글 드라이브 PC 앱의 `내 드라이브\업무현황\` (이 PC는 `G:`. 다르면 `Get-PSDrive`에서 설명이 Google Drive인 드라이브). 사용법은 그 폴더 README.md.
