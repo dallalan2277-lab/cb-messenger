@@ -39,13 +39,13 @@ app/
   notify_policy.py          알림 결정(decide)·문구(toast_text)·방해금지
   notifier.py               win11toast 알림
   redact.py                 개인정보 가리기 (AI·드라이브로 보내기 전)
-  storage.py                SQLite (messages, analyses, calendar_events, mail_cursor, usage) + 자동 마이그레이션
+  storage.py                SQLite (messages, analyses, calendar_events, mail_cursor, usage, sticky_notes) + 자동 마이그레이션
   secrets_store.py          메일 앱 비밀번호 → keyring (Windows 자격 증명 관리자)
   llm/                      AI 제공자: base(LLMProvider), openai, claude, chatgpt_auth+chatgpt_plan, claude_cli, fake, factory
   collectors/               수집기: eztalk_parse(순수 파싱)·eztalk_collector, naver_mail·mail_content, manual, windows_notification(예비)
   desktop_calendar/         calendar.html(화면, MockAPI 내장) · api.py(CalendarAPI) · widget.py(pywebview 창) · holidays_kr.json
                             settings.html(설정 화면, MockAPI 내장) · settings_api.py(SettingsAPI: 읽기·저장·로그인·메일 연결) · settings_window.py(창 띄우기)
-  memo.py · ocr.py          메모 정리(MEMO_PROMPT·MEMO_SCHEMA·organize) · Windows 한국어 글자 인식(함수 안에서 winrt import)
+                            sticky_windows.py(바탕화면 스티커 메모 창: StickyManager·StickyWindowAPI, 위치 계산은 순수 함수) · sticky.html(메모 창 화면, MockAPI 내장)
   extensions/               archive.py(원문 보관), ics_export.py, calendar_import.py(일정 파일 읽기: ics·xlsx(zip XML 직접)·csv·txt·주간 달력)
 tests/                      pytest. 네트워크·API 키·Windows 없이 돌아감
 1_설치하기.bat … 8_메일연결.bat   사용자용 더블클릭 파일 (CRLF, UTF-8, chcp 65001)
@@ -102,9 +102,8 @@ python main.py chatgpt-login / chatgpt-models
 python main.py models / usage               :: 모델 설정 / 토큰 사용량
 python main.py settings                     :: 설정 창 (캘린더 ⚙ → 설정 열기 와 같은 화면)
 python main.py gui                          :: 테스트 화면 (메시지 붙여 넣어 분석해 보기)
-python main.py ocr-check 그림.png            :: 이 PC 글자 인식으로 이미지 읽어 보기 (저장·AI 없음)
 ```
-화면만 고칠 때: `app/desktop_calendar/calendar.html` · `settings.html` 을 브라우저로 열면 예시 데이터(MockAPI)로 동작 (settings.html 은 `?theme=light`, `?claude=none`, `?claude=logout` 으로 상태를 바꿔 볼 수 있음).
+화면만 고칠 때: `app/desktop_calendar/calendar.html` · `settings.html` · `sticky.html` 을 브라우저로 열면 예시 데이터(MockAPI)로 동작 (settings.html 은 `?theme=light`, `?claude=none`, `?claude=logout` 으로 상태를 바꿔 볼 수 있음).
 
 ## 참고 자료
 - Sign in with ChatGPT (오픈소스): https://developers.openai.com/siwc/token-sharing-open-source/sign-in · models-and-inference · preview-limitations · profiles-and-sessions

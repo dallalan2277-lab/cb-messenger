@@ -37,7 +37,6 @@ def _data(**over):
         "skip": {"keywords": " 식단 , ,급식", "min_chars": "5"},
         "archive": {"local_on": True, "local_dir": "C:\\기록", "gdrive_on": False, "gdrive_dir": "",
                     "gdrive_redact": True, "format": "md", "summary_on": False},
-        "memo": {"enabled": True, "read_mode": "ocr"},
         "mail": {"on": False, "account": "", "interval": "5"},
         "notify": {"on": True, "scope": "school", "high_only": False, "eztalk": True, "mail": False, "sound": False,
                    "preview": False, "quiet": True, "quiet_start": "22:00", "quiet_end": "08:00"},
@@ -54,8 +53,8 @@ def test_load_has_every_section_and_no_secrets(tmp_path, env):
     (tmp_path / "prefs.json").write_text(json.dumps({"theme": "light"}), encoding="utf-8")
     r = _api(tmp_path, in_calendar=True).load()
     assert r["theme"] == "light" and r["in_calendar"] is True
-    assert {"models", "skip", "archive", "memo", "mail", "notify", "school", "providers", "model_hints"} <= set(r)
-    assert r["memo"] == {"enabled": True, "read_mode": "ocr"}
+    assert {"models", "skip", "archive", "mail", "notify", "school", "providers", "model_hints"} <= set(r)
+    assert "memo" not in r                                       # 옛 메모 설정 칸은 없앰
     assert [p["id"] for p in r["providers"]][:2] == ["chatgpt_plan", "claude_cli"]
     assert r["mail"]["password_saved"] is False
     assert "password" not in json.dumps(r).replace("password_saved", "")   # 비밀번호 값은 어디에도 없음
@@ -78,7 +77,7 @@ def test_save_writes_same_keys_as_old_dialog(tmp_path, env):
     assert env["AI_FALLBACK"] == "claude_cli:opus" and env["AI_REASONING"] == "low"
     assert env["SKIP_AI_KEYWORDS"] == "식단,급식" and env["SKIP_AI_MIN_CHARS"] == "5"
     assert env["ARCHIVE_LOCAL"] == "true" and env["ARCHIVE_FORMAT"] == "md" and env["ARCHIVE_SUMMARY"] == "false"
-    assert env["MEMO_ENABLED"] == "true" and env["MEMO_READ_MODE"] == "ocr"
+    assert not [k for k in env if k.startswith("MEMO_")]         # 옛 메모 설정은 더 쓰지 않음
     assert env["MAIL_ENABLED"] == "false" and env["MAIL_INTERVAL_MIN"] == "5"
     assert env["NOTIFY_SOURCES"] == "eztalk" and env["NOTIFY_QUIET_START"] == "22:00"
     assert env["SCHOOL_NAME"] == "가상초등학교" and env["SCHOOL_DUTIES"] == "3학년 2반 담임, 정보부"
@@ -87,13 +86,6 @@ def test_save_writes_same_keys_as_old_dialog(tmp_path, env):
 
 def test_save_without_calendar_reports_not_restarted(tmp_path, env):
     assert _api(tmp_path).save(_data())["restarted"] is False
-
-
-def test_save_memo_settings_and_normalizes_bad_mode(tmp_path, env):
-    assert _api(tmp_path).save(_data(memo={"enabled": False, "read_mode": "image"}))["ok"] is True
-    assert env["MEMO_ENABLED"] == "false" and env["MEMO_READ_MODE"] == "image"
-    assert _api(tmp_path).save(_data(memo={"enabled": True, "read_mode": "unknown"}))["ok"] is True
-    assert env["MEMO_ENABLED"] == "true" and env["MEMO_READ_MODE"] == "ocr"
 
 
 def test_save_reports_why_watch_could_not_restart(tmp_path, env):

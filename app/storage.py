@@ -14,6 +14,17 @@ from .event_match import (best_matches, cancel_positions, classify, dates_in_tex
 
 log = logging.getLogger(__name__)
 
+# 스티커 메모 (캘린더 '메모' 탭 + 바탕화면에 붙는 작은 창)
+STICKY_COLORS = ("yellow", "green", "pink", "purple", "blue", "gray")
+STICKY_TITLE_MAX = 200
+STICKY_BODY_MAX = 20000
+
+
+def _sticky_now() -> str:
+    """스티커 메모 시각 (이 PC 시각). 같은 초에 두 메모를 고쳐도 순서가 맞게 1/1000초까지 적음."""
+    from datetime import datetime
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -86,6 +97,18 @@ CREATE TABLE IF NOT EXISTS memos (
     provider TEXT DEFAULT '',
     model TEXT DEFAULT '',
     status TEXT DEFAULT 'ok'
+);
+
+CREATE TABLE IF NOT EXISTS sticky_notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    color TEXT NOT NULL DEFAULT 'yellow',
+    pinned INTEGER NOT NULL DEFAULT 0,
+    x INTEGER, y INTEGER, w INTEGER, h INTEGER,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS mail_cursor (
@@ -701,6 +724,103 @@ class Storage:
             self.conn.execute("DELETE FROM event_sources WHERE kind='memo' AND ref_id=?", (int(memo_id),))
             self.conn.execute("DELETE FROM memos WHERE id=?", (int(memo_id),))
         return self._memo_row(row)
+
+    # ---- 스티커 메모 ----
+    STICKY_KEYS = ("id", "title", "body", "color", "pinned", "x", "y", "w", "h", "created_at", "updated_at")
+
+    @classmethod
+    def _sticky_row(cls, row) -> dict:
+        out = {key: row[key] for key in cls.STICKY_KEYS}
+        out["pinned"] = bool(out["pinned"])
+        return out
+
+    @staticmethod
+    def _sticky_id(note_id) -> int:
+        if isinstance(note_id, bool):
+            return 0
+        try:
+            return int(note_id)
+        except (TypeError, ValueError):
+            return 0
+
+    def add_sticky_note(self, title: str = "", body: str = "", color: str = "yellow", pinned: bool = False) -> dict:
+        now = _sticky_now()
+        color = color if color in STICKY_COLORS else "yellow"
+        with self.conn:
+            cur = self.conn.execute(
+                "INSERT INTO sticky_notes (title, body, color, pinned, created_at, updated_at) VALUES (?,?,?,?,?,?)",
+                (str(title or "")[:STICKY_TITLE_MAX], str(body or "")[:STICKY_BODY_MAX], color,
+                 1 if pinned else 0, now, now))
+        return self.get_sticky_note(cur.lastrowid)
+
+    def get_sticky_note(self, note_id: int, include_deleted: bool = False) -> dict | None:
+        row = self.conn.execute(
+            "SELECT * FROM sticky_notes WHERE id=?" + ("" if include_deleted else " AND deleted_at IS NULL"),
+            (self._sticky_id(note_id),)).fetchone()
+        return self._sticky_row(row) if row else None
+
+    def list_sticky_notes(self) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT * FROM sticky_notes WHERE deleted_at IS NULL ORDER BY updated_at DESC, id DESC").fetchall()
+        return [self._sticky_row(row) for row in rows]
+
+    def update_sticky_note(self, note_id: int, **fields) -> dict | None:
+        """title·body·color·pinned 만 고침. 고친 시각은 글·색이 실제로 바뀔 때만 바꿈
+        (붙이기·떼기만으로 목록 순서가 흔들리지 않게)."""
+        old = self.get_sticky_note(note_id)
+        if not old:
+            return None
+        changes = {}
+        if fields.get("title") is not None:
+            changes["title"] = str(fields["title"])[:STICKY_TITLE_MAX]
+        if fields.get("body") is not None:
+            changes["body"] = str(fields["body"])[:STICKY_BODY_MAX]
+        if fields.get("color") in STICKY_COLORS:
+            changes["color"] = fields["color"]
+        if fields.get("pinned") is not None:
+            changes["pinned"] = 1 if fields["pinned"] else 0
+        changes = {key: value for key, value in changes.items()
+                   if value != (int(old[key]) if key == "pinned" else old[key])}
+        if not changes:
+            return old
+        if changes.keys() & {"title", "body", "color"}:
+            changes["updated_at"] = _sticky_now()
+        with self.conn:
+            self.conn.execute(
+                f"UPDATE sticky_notes SET {', '.join(key + '=?' for key in changes)} WHERE id=?",
+                (*changes.values(), old["id"]))
+        return self.get_sticky_note(old["id"])
+
+    def set_sticky_note_geometry(self, note_id: int, x: int, y: int, w: int, h: int) -> bool:
+        """바탕화면 메모 창의 위치·크기 (고친 시각은 그대로)."""
+        with self.conn:
+            cur = self.conn.execute(
+                "UPDATE sticky_notes SET x=?, y=?, w=?, h=? WHERE id=? AND deleted_at IS NULL",
+                (int(x), int(y), int(w), int(h), self._sticky_id(note_id)))
+        return cur.rowcount > 0
+
+    def delete_sticky_note(self, note_id: int) -> bool:
+        """지운 표시만 함 (바탕화면에서도 뗌). 되살릴 수 있고, 며칠 뒤 purge 가 정말 지움."""
+        with self.conn:
+            cur = self.conn.execute(
+                "UPDATE sticky_notes SET deleted_at=?, pinned=0 WHERE id=? AND deleted_at IS NULL",
+                (_sticky_now(), self._sticky_id(note_id)))
+        return cur.rowcount > 0
+
+    def restore_sticky_note(self, note_id: int) -> dict | None:
+        with self.conn:
+            self.conn.execute("UPDATE sticky_notes SET deleted_at=NULL WHERE id=? AND deleted_at IS NOT NULL",
+                              (self._sticky_id(note_id),))
+        return self.get_sticky_note(note_id)
+
+    def purge_deleted_sticky_notes(self, days: int = 7) -> int:
+        """지운 지 days 일이 지난 메모를 정말 지움. 지운 개수를 돌려줌."""
+        from datetime import datetime, timedelta
+        cutoff = (datetime.now() - timedelta(days=max(0, int(days)))).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+        with self.conn:
+            cur = self.conn.execute(
+                "DELETE FROM sticky_notes WHERE deleted_at IS NOT NULL AND deleted_at <= ?", (cutoff,))
+        return cur.rowcount
 
     # ---- 파일에서 일정 가져오기 ----
     def import_calendar_events(self, events: list[dict], batch: str) -> tuple[int, int]:

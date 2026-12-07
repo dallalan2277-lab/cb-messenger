@@ -1,15 +1,11 @@
 ﻿import pytest
 
-from datetime import datetime
-from types import SimpleNamespace
-
 from app.event_match import dates_in_text
 from app.storage import Storage
 from app.desktop_calendar.api import CalendarAPI
 from app.models import Analysis, Event, Message
 from app.config import Settings
 from app.pipeline import Pipeline
-from app.desktop_calendar import api as calendar_api
 
 
 @pytest.fixture
@@ -159,28 +155,6 @@ def test_pipeline_source_and_cancellation(db):
     pipe.analyze_saved(m3)
     pipe.reanalyze(m3.id)
     assert db.conn.execute("SELECT count(*) FROM calendar_events WHERE dup_of=?", (target2,)).fetchone()[0] == 0
-
-
-def test_memo_create_and_reanalyze_pass_original_text(db, tmp_path, monkeypatch):
-    settings = Settings()
-    settings.memo_enabled = True
-    now = datetime.now()
-    before = now.strftime("%Y-%m-19")
-    after = now.strftime("%Y-%m-20")
-    old = db.add_calendar_event(title="가상 협의회", date=before)
-    result = SimpleNamespace(title="가상 메모", kind="안내문", summary="가상", details=[],
-                             items=[], action_items=[], provider="가상", model="가상",
-                             events=[Event(title="가상 협의회", date=after)])
-    monkeypatch.setattr(calendar_api, "get_settings", lambda reload=False: settings)
-    monkeypatch.setattr(calendar_api, "create_provider", lambda *_: object())
-    monkeypatch.setattr(calendar_api.memo_service, "organize", lambda *args, **kwargs: result)
-    api = CalendarAPI(db, tmp_path / "prefs.json")
-    created = api.memo_create({"mode": "text", "text": "가상 협의회를 19일에서 20일로 연기합니다"})
-    assert created["ok"]
-    proposal = db.conn.execute("SELECT * FROM calendar_events WHERE dup_of=?", (old,)).fetchone()
-    assert proposal and proposal["dup_kind"] == "change"
-    assert api.memo_reanalyze(created["memo"]["id"])["ok"]
-    assert db.conn.execute("SELECT count(*) FROM calendar_events WHERE dup_of=?", (old,)).fetchone()[0] == 1
 
 
 def _pipe(db, events_for):

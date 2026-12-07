@@ -4,7 +4,14 @@
 > 옛 수정 기록·결정 이유는 `docs/HANDOFF_지난기록.md` (필요한 절만 검색해서 읽기, 예: `2-18`).
 > 작업을 마치면 아래 '▶ 다음에 이어서 할 일'만 고쳐 쓰고, 끝난 일의 자세한 기록은 지난기록 맨 끝에 `2-N` 절로 붙입니다.
 
-## ▶ 다음에 이어서 할 일 (2026-11-16 학교 PC)
+## ▶ 다음에 이어서 할 일 (2026-12-07 집 PC)
+
+- **스티커 메모 (2026-12-07, 브랜치 `feature/sticky-notes`, main `a0d3a03` 에서 갈라짐, ⚠ 아직 커밋 안 함 — 집 PC 작업 트리에만 있음)**:
+  - 옛 '캡처·글 붙여 넣기' 메모(`app/memo.py`·`app/ocr.py`)를 지우고 스티커 메모로 바꿈. 옛 자료는 화면에서만 뺌: DB `memos` 표·`data\메모` 캡처·메모로 만든 일정은 그대로.
+  - 새 표 `sticky_notes`(`CREATE TABLE IF NOT EXISTS`, SCHEMA_VERSION 그대로, 지우면 7일 뒤 정리). 캘린더 메모 탭 = 모든 메모 목록(제목·색 6가지·자동 저장·지우기 되돌리기). '바탕화면에 붙이기' → 메모마다 작은 창(`sticky_windows.py`·`sticky.html`), 캘린더처럼 평소 맨 아래·Win+D 때 보임. 트레이에 '새 스티커 메모'·'스티커 메모 모두 앞으로'.
+  - 구현은 Claude Fable 5.2(HIGH), 네온 교차 리뷰 13건 모두 반영(끝내기·Alt+F4 정리 `Shutdown`, z순서, 저장 직렬화, IME·포커스). 테스트 `tests/test_sticky_notes.py`. 원래 실패 3개(`test_event_change_notice` cancel_event·keep, `test_updater` os_trust_store)는 이 작업과 무관.
+  - **다음: 실제 PC 확인(이 PC엔 pywebview 없음)** — 메모 창이 작업 표시줄에 안 뜨는지 · 배율 125/150% · Win+D·다른 창 눌렀을 때 순서 · 한글 입력·자동 저장이 메모 탭과 같이 바뀌는지 · 끌기·크기·위치 기억, 모니터 뺐을 때 · 메모 창 Alt+F4 = 떼기(지우지 않음), 끝내고 다시 켜면 붙인 메모가 다시 나오는지 · 트레이 두 항목 · 설치판에 `sticky.html` 포함(`cbm.spec`). 확인되면 커밋 → PR.
+  - 목업(비공개): https://claude.ai/artifact/UkXKyJzuiDu3RpNaEd3Ug9
 
 - 브랜치 **`feature/today-plan`**, 버전 **`0.10.0`** (beta.6 은 건너뜀 — 사용자 결정 2026-11-16). 시작: `git fetch` → `git switch feature/today-plan` → `git pull` → `python -m pytest -q` (**494 통과·1 건너뜀**).
 - 2026-11-16 한 것:
@@ -29,7 +36,7 @@
 | AI 연결: ChatGPT 구독 / Claude 구독(claude -p) / API 키 / fake, 용도별 모델·대체 모델 | 완료 · ChatGPT 구독은 사용 중, Claude 대체 넘어가기는 **미확인** (2-6) |
 | 바탕화면 캘린더 (월간·제안 확정·받은 소식·메모 탭·칸 높이 조절·창 투명도) | 사용 중 |
 | 설정 화면 (pywebview `settings.html`) · Claude 로그인 버튼 | 완료 · 실제 로그아웃 상태 로그인 한 바퀴 **미확인** |
-| 메모 (캡처 → Windows OCR/AI 정리 → 일정) | v0.9.0 포함 |
+| 메모 (캡처 → Windows OCR/AI 정리 → 일정) | v0.9.0 포함 · `feature/sticky-notes` 에서 스티커 메모로 바뀜(커밋 전, 실제 PC 확인 필요) |
 | 다른 캘린더 파일 가져오기 (.ics·엑셀·csv·txt) | 완료 · 실제 학교 파일로 **미확인** |
 | 자동 업데이트 (GitHub Releases, SHA-256) | 코드 완료 · **실제 업데이트 한 바퀴 미확인** |
 | [beta] 중복 일정 제안 묻기·날짜 변경·취소 공지 (A2a~A2d) | 완료 · 실제 쪽지로 **미확인** |

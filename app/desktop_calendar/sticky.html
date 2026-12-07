@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>스티커 메모</title>
+<style>
+  /* 바탕화면에 붙는 스티커 메모 창 하나. 색표는 calendar.html · sticky_windows.py 와 같음. 아이콘은 글자만 씀 */
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    position: relative; display: flex; flex-direction: column; overflow: hidden;
+    background: #FFF2AB; color: #202124;
+    font-family: 'Pretendard', 'Malgun Gothic', 'Noto Sans KR', sans-serif; font-size: 14px;
+  }
+  .bar {
+    flex: none; height: 30px; display: flex; align-items: center; padding: 0 2px; background: #FFE66E;
+    cursor: move; touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  .bar .grab { flex: 1; align-self: stretch; }
+  .ib {
+    border: 0; background: transparent; color: #3c4043; width: 30px; height: 28px; border-radius: 6px;
+    font: inherit; font-size: 16px; line-height: 1; padding: 0; cursor: pointer; flex: none;
+  }
+  .ib:hover { background: rgba(0,0,0,0.1); }
+  button:focus-visible { outline: 2px solid #7cacf8; outline-offset: 1px; }
+  #title {
+    flex: none; width: 100%; border: 0; outline: none; background: transparent; color: #202124;
+    font: inherit; font-size: 15px; font-weight: 700; padding: 10px 12px 0;
+  }
+  #body {
+    flex: 1; min-height: 0; width: 100%; border: 0; outline: none; resize: none; background: transparent; color: #202124;
+    font: inherit; font-size: 14px; line-height: 1.55; padding: 6px 12px 10px;
+  }
+  #title::placeholder, #body::placeholder { color: #5f6368; }
+  .menu {
+    position: absolute; top: 32px; right: 4px; width: 200px; z-index: 5; background: #fff; color: #202124;
+    border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.3); padding: 10px 0 6px;
+  }
+  .menu[hidden] { display: none; }
+  .colors { display: flex; gap: 6px; padding: 0 12px 8px; }
+  .color { width: 24px; height: 24px; border-radius: 50%; padding: 0; cursor: pointer; border: 2px solid rgba(0,0,0,0.18); }
+  .color[aria-pressed="true"] { border-color: #202124; }
+  .mi {
+    display: flex; width: 100%; text-align: left; border: 0; background: transparent; color: #202124;
+    padding: 9px 14px; font: inherit; font-size: 13px; cursor: pointer;
+  }
+  .mi:hover { background: rgba(0,0,0,0.06); }
+  .mi.danger { color: #a50e0e; }
+  .grip {
+    position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; display: flex; align-items: flex-end; justify-content: flex-end;
+    font-size: 10px; line-height: 1; padding: 0 2px 2px 0; color: rgba(0,0,0,0.35);
+    cursor: nwse-resize; touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  .msg { position: absolute; left: 12px; bottom: 3px; font-size: 11px; color: #a50e0e; pointer-events: none; }
+  .msg:empty { display: none; }
+</style>
+</head>
+<body>
+  <div class="bar" id="bar">
+    <button class="ib" id="newBtn" type="button" aria-label="새 스티커 메모" title="새 메모">+</button>
+    <div class="grab"></div>
+    <button class="ib" id="menuBtn" type="button" aria-label="메모 메뉴" aria-expanded="false" title="색 바꾸기 · 지우기">…</button>
+    <button class="ib" id="unpinBtn" type="button" aria-label="바탕화면에서 떼기" title="바탕화면에서 떼기 (메모 탭엔 남아요)">×</button>
+  </div>
+  <input id="title" type="text" maxlength="200" placeholder="제목" aria-label="메모 제목" autocomplete="off" spellcheck="false">
+  <textarea id="body" placeholder="내용을 쓰세요" aria-label="메모 내용" spellcheck="false"></textarea>
+  <div class="menu" id="menu" hidden>
+    <div class="colors" id="colors" role="group" aria-label="메모 색"></div>
+    <button class="mi" id="showBtn" type="button">메모 탭에서 보기</button>
+    <button class="mi danger" id="delBtn" type="button">지우기</button>
+  </div>
+  <div class="msg" id="msg" role="status" aria-live="polite"></div>
+  <div class="grip" id="grip" aria-hidden="true" title="끌어서 크기 바꾸기">◢</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const TITLE_PREFIX = "충북메신저AI_스티커메모_";   // sticky_windows.py 의 창 제목과 같아야 함
+// 색 이름 → [화면에 읽어 줄 이름, 메모 배경, 윗줄]
+const COLORS = { yellow: ["노랑", "#FFF2AB", "#FFE66E"], green: ["초록", "#CBF1C4", "#A9E2A0"], pink: ["분홍", "#FFCCE5", "#FFAFD6"],
+  purple: ["보라", "#E7CFFF", "#D6B4FC"], blue: ["파랑", "#CDE9FF", "#A8D8FF"], gray: ["회색", "#E0E0E0", "#CFCFCF"] };
+let api = null;
+let note = null;          // 지금 이 창의 메모
+let dirty = {};           // 쳤지만 아직 안 보낸 칸
+let sending = null;       // 보내는 중인 칸
+let inFlight = null;      // 보내는 중인 저장 (끝나기를 기다릴 때 씀)
+let saveTimer = 0;
+let loadSeq = 0;
+
+// 브라우저 미리보기용 (pywebview 가 없을 때). 실제 저장은 하지 않음
+function MockAPI() {
+  let n = { id: 1, title: "12월 할 일", body: "- 세특 마무리\n- 기말고사 성적 확인\n- 방학 안내문 보내기", color: "yellow", pinned: true,
+    x: null, y: null, w: null, h: null, created_at: "", updated_at: "" };
+  const ok = () => ({ ok: true, error: "", note: { ...n } });
+  return {
+    get: async () => ok(),
+    save: async (changes) => { ["title", "body", "color"].forEach((k) => { if (changes && typeof changes[k] === "string") n[k] = changes[k]; }); return ok(); },
+    new_note: async () => ok(),
+    unpin: async () => { n.pinned = false; return ok(); },
+    delete: async () => ok(),
+    show_in_calendar: async () => ({ ok: true }),
+    win: async (action) => ({ ok: true, result: action === "begin_drag" ? 1 : true }),
+  };
+}
+
+function say(text) { $("msg").textContent = text || ""; }
+
+function paint() {        // 메모 색을 창에 입힘
+  const c = COLORS[note && note.color] || COLORS.yellow;
+  document.body.style.background = c[1]; $("bar").style.background = c[2];
+  document.querySelectorAll("#colors .color").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.color === ((note && note.color) || "yellow"))));
+}
+
+// 받아 온 메모를 화면에 넣음. 치고 있는 칸(이 창을 쓰는 중이고 포커스가 있는 칸)과 아직 안 보낸 칸은 건드리지 않음 (한글 조합·커서가 끊기지 않게)
+function show(fresh) {
+  note = { ...fresh };
+  ["title", "body"].forEach((k) => {
+    const el = $(k); const mine = Object.prototype.hasOwnProperty.call(dirty, k) || (sending && Object.prototype.hasOwnProperty.call(sending, k));
+    if (mine || (document.activeElement === el && document.hasFocus())) return;   // 다른 창에 가 있으면 새 글로 바꿈
+    const value = String(note[k] || ""); if (el.value !== value) el.value = value;
+  });
+  paint();
+}
+
+async function load(first) {
+  const seq = ++loadSeq;
+  let r;
+  try { r = await api.get(); } catch (ex) { r = null; }
+  if (seq !== loadSeq) return;
+  if (!r || !r.ok || !r.note) return;      // 지워진 메모: 창은 프로그램이 닫음
+  show(r.note);
+  if (first) {
+    try { document.title = TITLE_PREFIX + note.id; } catch (_) { /* 무시 */ }
+    if (!String(note.title || "").trim() && !String(note.body || "").trim() && document.hasFocus()) $("body").focus();   // 새 메모면 바로 쓰게
+  }
+}
+
+function queue(key, value) {               // 글 저장을 잠깐(0.5초) 모음
+  dirty[key] = value;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flush, 500);
+}
+// 모아 둔 글을 지금 저장. 보내는 중인 것과 그 사이에 더 친 것까지 다 보낸 뒤에 끝남 (true = 남은 것 없이 저장됨)
+async function flush() {
+  clearTimeout(saveTimer); saveTimer = 0;
+  for (;;) {
+    if (inFlight) { if (!(await inFlight)) return false; continue; }   // 앞 저장이 끝난 뒤에 (한 번에 하나씩)
+    if (!Object.keys(dirty).length) return true;
+    inFlight = sendDirty();
+  }
+}
+async function sendDirty() {
+  sending = dirty; dirty = {};
+  let r;
+  try { r = await api.save(sending); } catch (ex) { r = { ok: false, error: String(ex.message || ex) }; }
+  const sent = sending; sending = null; inFlight = null;
+  if (r && r.ok) { say(""); if (r.note && note) note.updated_at = r.note.updated_at; return true; }
+  dirty = { ...sent, ...dirty }; say((r && r.error) || "저장하지 못했어요.");   // 다음에 칠 때·칸에서 나올 때 다시 보냄
+  return false;
+}
+
+function closeMenu() {
+  $("menu").hidden = true; $("menuBtn").setAttribute("aria-expanded", "false");
+  $("delBtn").textContent = "지우기"; delete $("delBtn").dataset.sure;
+}
+function toggleMenu() {
+  if (!$("menu").hidden) { closeMenu(); return; }
+  $("menu").hidden = false; $("menuBtn").setAttribute("aria-expanded", "true");
+}
+
+async function setColor(color) {
+  if (!note || note.color === color) return;
+  const before = note.color; note.color = color; paint();
+  let r;
+  try { r = await api.save({ color }); } catch (ex) { r = null; }
+  if (!r || !r.ok) { note.color = before; paint(); say((r && r.error) || "색을 바꾸지 못했어요."); }
+}
+
+let dragSession = null;
+function bindDragAndResize() {
+  // calendar.html 의 끌기 코드와 같음 (끌기 번호·순번으로 늦게 온 요청을 파이썬이 거름)
+  const start = (ev, kind, dir) => {
+    if (ev.button !== 0) return;
+    if (kind === "move" && ev.target.closest("button")) return;
+    ev.preventDefault();
+    const el = ev.currentTarget;
+    try { el.setPointerCapture(ev.pointerId); } catch (_) { /* 이미 놓은 경우 */ }
+    const sx = ev.screenX, sy = ev.screenY;
+    const prev = dragSession;
+    if (prev) prev.finish();   // 앞 끌기가 덜 끝났으면 먼저 끝내고, 그 '끝'이 처리된 뒤에 새로 시작
+    const s = { lx: 0, ly: 0, sent: null, busy: null, ended: false, finish: null, done: null };
+    dragSession = s;
+    const prevDone = prev ? Promise.race([prev.done, new Promise((r) => setTimeout(r, 1500))]) : null;   // 앞 것이 멈춰도 새 끌기는 됨
+    // 응답이 오래 안 오면(파이썬 쪽 멈춤) 기다리지 않고 넘어감 — 늦게 온 지난 요청은 파이썬이 끌기 번호로 거름
+    const call = (...a) => Promise.race([Promise.resolve(api.win(...a)), new Promise((r) => setTimeout(() => r(null), 2000))]);
+    const begun = Promise.resolve(prevDone)
+      // 시작 순번: 늘어나기만 하는 시각(새로 고쳐도 커짐) — 늦게 도착한 지난 시작을 파이썬이 무시
+      .then(() => call("begin_drag", window.devicePixelRatio || 1, performance.timeOrigin + performance.now()))
+      .then((r) => (r && r.ok && r.result) || 0).catch(() => 0);   // 끌기 번호 (0 = 시작 못 함)
+    const unsent = () => s.sent === null ? (s.lx !== 0 || s.ly !== 0) : (s.sent[0] !== s.lx || s.sent[1] !== s.ly);
+    const send = async () => {
+      const token = await begun; if (!token) return;
+      const lx = s.lx, ly = s.ly; s.sent = [lx, ly];
+      const n = (s.n = (s.n || 0) + 1);   // 이동 순번: 늦게 처리된 옛 이동이 새 위치를 덮지 않게
+      if (kind === "move") await call("drag_to", lx, ly, token, n);
+      else await call("resize_drag", dir, lx, ly, token, n);
+    };
+    const pump = async () => {          // 마지막 위치만, 앞 요청이 끝난 뒤에 보냄
+      try {
+        while ((await begun) && !s.ended && unsent()) {
+          await send();
+          // requestAnimationFrame 은 창이 가려지면 멈출 수 있어(끝 신호가 안 감) 일반 타이머로
+          await new Promise((r) => setTimeout(r, 16));
+        }
+      } catch (_) { /* 무시 */ }
+      s.busy = null;
+    };
+    const onMove = (e) => {
+      if (s.ended || e.pointerId !== ev.pointerId) return;
+      if ((e.buttons & 1) === 0) { finish(); return; }   // 왼쪽 버튼을 놓았는데 놓은 신호가 안 온 경우
+      s.lx = e.screenX - sx; s.ly = e.screenY - sy;
+      if (!s.busy) s.busy = pump();
+    };
+    const finish = (e) => {
+      if (e && e.pointerId !== undefined && e.pointerId !== ev.pointerId) return s.done;   // 다른 포인터의 신호는 무시
+      if (!s.done) s.done = finishNow();
+      return s.done;
+    };
+    const finishNow = async () => {
+      if (s.ended) return;
+      s.ended = true;
+      el.removeEventListener("pointermove", onMove);
+      ["pointerup", "pointercancel", "lostpointercapture"].forEach((t) => el.removeEventListener(t, finish));
+      try { if (el.hasPointerCapture(ev.pointerId)) el.releasePointerCapture(ev.pointerId); } catch (_) { /* 무시 */ }
+      const token = await begun;
+      if (s.busy) await Promise.race([s.busy, new Promise((r) => setTimeout(r, 2500))]);
+      try { if (unsent()) await send(); } catch (_) { /* 무시 */ }   // 놓은 자리까지 반영
+      try { if (token) await call("end_drag", token); } catch (_) { /* 무시 */ }
+      if (dragSession === s) dragSession = null;
+    };
+    s.finish = finish;
+    el.addEventListener("pointermove", onMove);
+    ["pointerup", "pointercancel", "lostpointercapture"].forEach((t) => el.addEventListener(t, finish));
+  };
+  $("bar").addEventListener("pointerdown", (ev) => start(ev, "move"));
+  $("grip").addEventListener("pointerdown", (ev) => start(ev, "resize", "se"));
+}
+
+function bindUI() {
+  $("colors").innerHTML = Object.keys(COLORS).map((id) =>
+    `<button class="color" type="button" data-color="${id}" aria-label="${COLORS[id][0]}" aria-pressed="false" style="background:${COLORS[id][1]}"></button>`).join("");
+  ["title", "body"].forEach((k) => {
+    $(k).addEventListener("input", () => queue(k, $(k).value));
+    $(k).addEventListener("blur", flush);              // 칸에서 나오면 바로 저장
+  });
+  $("title").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); $("body").focus(); } });
+  window.addEventListener("blur", flush);              // 다른 창으로 갈 때도
+  window.addEventListener("pagehide", flush);
+  $("newBtn").onclick = async () => { closeMenu(); try { await api.new_note(); } catch (ex) { say("메모를 만들지 못했어요."); } };
+  $("menuBtn").onclick = toggleMenu;
+  $("unpinBtn").onclick = async () => {                // 떼기 전에 쓰던 글을 끝까지 저장 (창은 프로그램이 닫음)
+    closeMenu();
+    if (!(await flush())) { say("쓰던 글을 저장하지 못해 떼지 않았어요. 잠시 뒤 다시 눌러 주세요."); return; }
+    try { await api.unpin(); } catch (ex) { say("바탕화면에서 떼지 못했어요."); }
+  };
+  $("colors").addEventListener("click", (ev) => { const b = ev.target.closest("[data-color]"); if (b) setColor(b.dataset.color); });
+  $("showBtn").onclick = async () => { closeMenu(); await flush(); try { await api.show_in_calendar(); } catch (ex) { /* 무시 */ } };
+  $("delBtn").onclick = async () => {
+    const b = $("delBtn");
+    if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "정말 지울까요?"; return; }   // 같은 자리에서 한 번 더 물음
+    await flush();                                       // 쓰던 글까지 저장해 두어야 되살렸을 때 그대로 있음 (실패해도 지우기는 계속)
+    clearTimeout(saveTimer); saveTimer = 0; dirty = {};
+    let r;
+    try { r = await api.delete(); } catch (ex) { r = null; }
+    if (!r || !r.ok) { closeMenu(); say((r && r.error) || "메모를 지우지 못했어요."); }
+  };
+  document.addEventListener("pointerdown", (ev) => {    // 메뉴 밖을 누르면 닫음
+    if (!$("menu").hidden && !ev.target.closest("#menu, #menuBtn")) closeMenu();
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && !$("menu").hidden) { closeMenu(); $("menuBtn").focus(); }
+  });
+  bindDragAndResize();
+}
+
+async function boot(realApi) {
+  if (api) return;
+  api = realApi || MockAPI();
+  bindUI();
+  await load(true);
+}
+// 메모 탭이나 다른 곳에서 이 메모가 바뀜 (프로그램이 부름)
+window.stickyChanged = () => { if (api) load(false); };
+if (window.pywebview && window.pywebview.api) boot(window.pywebview.api);
+else window.addEventListener("pywebviewready", () => boot(window.pywebview.api));
+setTimeout(() => { if (!api) boot(null); }, 800);   // 일반 브라우저: 미리보기 모드
+</script>
+</body>
+</html>
