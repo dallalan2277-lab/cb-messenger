@@ -185,6 +185,16 @@ class CalendarAPI:
         return rows
 
     @_locked
+    def feed_search(self, query: str = "", limit: int = 50) -> list[dict]:
+        """받은 소식 찾기: 낱말이 모두 들어 있는 쪽지·메일 (기간·처리 완료 제한 없음, 최신순)"""
+        if not isinstance(query, str):
+            return []
+        rows = self._storage.search_messages(query, limit=limit)        # limit 는 저장소가 1~200 으로 맞춤
+        for r in rows:
+            r["sender_short"] = re.sub(r"\s*<[^>]+>", "", r["sender"]).strip() or r["sender"]
+        return rows
+
+    @_locked
     def item(self, message_id: int) -> dict | None:
         """쪽지·메일 한 건: 원문 + 분석(요약·할 일·근거·학교 업무 판단)"""
         m = self._storage.get_message(int(message_id))

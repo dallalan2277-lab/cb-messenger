@@ -1,13 +1,16 @@
 """스티커 메모의 꾸민 글 (굵게·기울임·밑줄·취소선·목록·체크 칸).
 
 화면(calendar.html · sticky.html)에서 받은 HTML 을 그대로 저장하지 않는다.
-허용한 꼴만 새로 만들어 남기고 (태그 이름은 고정된 몇 개, 속성은 체크 표시 둘뿐),
+허용한 꼴만 새로 만들어 남기고 (태그 이름은 고정된 몇 개, 속성은 체크 표시 둘과 쪽지 연결 번호뿐),
 나머지 태그는 글자만 남기며 script·style 같은 것은 내용까지 버린다.
 화면은 이 결과만 innerHTML 로 넣는다. 표준 라이브러리만 쓴다.
 
 - sanitize(html)      : 안전한 HTML. 두 번 돌려도 결과가 같다.
 - to_text(html)       : 꾸밈을 뺀 글 (목록은 "- ", 체크 칸은 "[ ] " / "[x] ").
 - plain_to_html(text) : 예전처럼 글자만 있는 메모를 화면에 넣을 꼴로.
+
+쪽지 연결(핀): 한 줄(div · li)에 data-msg="받은 소식 번호" 를 붙일 수 있다. 숫자만 받아 다시 적고
+(앞의 0 은 뗌), 숫자가 아니면 그 표시만 버리고 줄은 남긴다. to_text 에는 나타나지 않는다.
 """
 from __future__ import annotations
 
@@ -18,6 +21,7 @@ from html.parser import HTMLParser
 MAX_TEXT = 20000      # 글자 수 한도 (storage.STICKY_BODY_MAX 와 같음)
 MAX_TAGS = 4000       # 만들어 내는 태그 수 한도
 MAX_DEPTH = 24        # 겹치는 깊이 한도
+MSG_ID_DIGITS = 15    # 쪽지 연결 번호의 자릿수 한도
 
 _INLINE = {"b": "b", "strong": "b", "i": "i", "em": "i", "u": "u", "ins": "u", "s": "s", "strike": "s", "del": "s"}
 _BLOCK = {"div", "p", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "section", "article", "header",
@@ -45,6 +49,17 @@ def _style_tags(style: str) -> list:
     if "line-through" in deco:
         out.append("s")
     return out
+
+
+def _msg_attr(attrs) -> str:
+    """줄에 붙은 쪽지 연결 번호 → ' data-msg="12"' (없거나 숫자가 아니면 빈 글). 같은 표시가 둘이면 앞의 것."""
+    for key, value in attrs:
+        if str(key).lower() != "data-msg":
+            continue
+        if isinstance(value, str) and re.fullmatch(r"[0-9]{1,%d}" % MSG_ID_DIGITS, value) and int(value) > 0:
+            return f' data-msg="{int(value)}"'
+        return ""
+    return ""
 
 
 class _Cleaner(HTMLParser):
@@ -114,11 +129,11 @@ class _Cleaner(HTMLParser):
             if li >= 0 and li > self._find(_LIST):
                 self._close_through(li)
             if self._in_list():
-                self._open(tag, ["li"], ' data-done="1"' if "data-done" in names else "")
+                self._open(tag, ["li"], (' data-done="1"' if "data-done" in names else "") + _msg_attr(attrs))
             else:
-                self._open(tag, ["div"])              # 목록 밖의 항목은 그냥 한 줄
+                self._open(tag, ["div"], _msg_attr(attrs))    # 목록 밖의 항목은 그냥 한 줄
         elif tag in _BLOCK:
-            self._open(tag, ["div"])
+            self._open(tag, ["div"], _msg_attr(attrs))
         elif tag in ("span", "font"):
             style = next((value for key, value in attrs if str(key).lower() == "style"), "") or ""
             self._open(tag, _style_tags(style))

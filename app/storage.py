@@ -1232,6 +1232,63 @@ class Storage:
             out.append(d)
         return out
 
+    def search_messages(self, query, limit: int = 50) -> list[dict]:
+        """받은 소식 찾기: 낱말이 모두(AND) 보낸 사람·제목·본문 중 하나에 있는 것. 최신순.
+        기간·처리 완료 제한 없음, 분석 없는 것도 포함. 본문 전체 대신 맞은 줄(snippet)만 돌려줌."""
+        if not isinstance(query, str):
+            return []
+        terms = [t[:50] for t in query.strip()[:200].split()][:8]
+        if not terms:
+            return []
+        try:
+            limit = 50 if isinstance(limit, bool) else max(1, min(200, int(limit)))
+        except (TypeError, ValueError, OverflowError):
+            limit = 50
+        sql = ("SELECT m.id, m.sender, m.room, m.received_at, m.source, m.subject, m.done, m.body, "
+               "a.importance, a.category, a.summary, a.action_items, a.deadline, a.school_relevance "
+               "FROM messages m LEFT JOIN analyses a ON a.id = (SELECT MAX(id) FROM analyses WHERE message_id = m.id) "
+               "WHERE 1=1 ")
+        params: list = []
+        for t in terms:
+            pat = "%" + t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            sql += ("AND (m.sender LIKE ? ESCAPE '\\' OR IFNULL(m.subject, '') LIKE ? ESCAPE '\\' "
+                    "OR m.body LIKE ? ESCAPE '\\') ")
+            params += [pat, pat, pat]
+        sql += "ORDER BY m.received_at DESC, m.id DESC LIMIT ?"
+        params.append(limit)
+        out = []
+        for r in self.conn.execute(sql, params).fetchall():
+            d = dict(r)
+            body = d.pop("body") or ""
+            for k in ("importance", "category", "summary", "deadline", "school_relevance", "subject", "room"):
+                d[k] = d[k] or ""
+            try:
+                items = json.loads(d["action_items"] or "[]")
+            except (TypeError, ValueError):
+                items = []
+            d["action_items"] = items if isinstance(items, list) else []      # 깨진 값 하나 때문에 찾기가 멈추지 않게
+            d["done"] = bool(d["done"])
+            d["snippet"] = self._search_snippet(body, terms)
+            out.append(d)
+        return out
+
+    @staticmethod
+    def _search_snippet(body: str, terms: list[str], width: int = 120) -> str:
+        """본문에서 낱말이 처음 나오는 줄 (길면 낱말 주변만 잘라 '…')"""
+        finders = [re.compile(re.escape(t), re.IGNORECASE) for t in terms]
+        for line in body.splitlines():
+            line = line.strip()
+            hits = [m.start() for m in (f.search(line) for f in finders) if m]     # 자를 자리는 원문에서 찾음
+            if not hits:
+                continue
+            if len(line) <= width:
+                return line
+            pos = min(hits)
+            start = max(0, min(pos - width // 3, len(line) - width))
+            cut = line[start:start + width]
+            return ("…" if start > 0 else "") + cut + ("…" if start + width < len(line) else "")
+        return ""
+
     def set_done(self, message_id: int, done: bool = True) -> bool:
         cur = self.conn.execute("UPDATE messages SET done=? WHERE id=?", (int(done), message_id))
         self.conn.commit()
