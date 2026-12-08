@@ -220,6 +220,19 @@
   .fi .fhead .tm { margin-left: auto; white-space: nowrap; }
   .fi .subj { margin-top: 2px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fi .sum { margin-top: 2px; color: var(--dim); font-size: 12px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  /* 받은 소식 찾기 (받은 글은 esc 한 뒤 찾는 낱말만 <mark>) */
+  .fbox { display: flex; flex-direction: column; gap: 6px; }
+  .fsearch { display: flex; align-items: center; gap: 4px; }
+  .fsearch input { flex: 1; min-width: 0; padding: 5px 8px; font-size: 12px; }
+  .fsearch .btn { flex: none; padding: 3px 8px; font-size: 11px; }
+  .fsearch .btn[hidden] { display: none; }
+  .chips.idle { opacity: 0.45; }
+  .fhint { font-size: 11px; color: var(--faint); margin: 0 2px 6px; }
+  .fhint:empty { display: none; }
+  .fi .snip { margin-top: 3px; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fi mark { background: rgba(253, 214, 99, 0.45); color: inherit; border-radius: 2px; padding: 0 1px; }
+  .lk-line { font-size: 12px; color: var(--dim); margin: -4px 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lk-list { max-height: 46vh; overflow-y: auto; margin: 6px 0 4px; }
   .tagl { display: inline-block; white-space: nowrap; font-size: 10px; border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; margin-left: 2px; color: var(--dim); }
   .tagl.school { border-color: var(--ok); color: var(--ok); }
   .statusbar { font-size: 11px; color: var(--faint); line-height: 1.5; border-top: 1px solid var(--line); padding-top: 8px; }
@@ -247,35 +260,42 @@
   .sn-card.shift { transition: transform .15s; }
   .sn-card.drag { z-index: 5; opacity: 0.96; box-shadow: 0 8px 20px rgba(0,0,0,0.5); }
   .sn-card.flash { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .sn-bar { display: flex; align-items: center; gap: 2px; padding: 4px 4px 4px 2px; }
+  .sn-bar { display: flex; align-items: center; gap: 2px; padding: 2px 4px 2px 2px; }
+  .sn-bar .sn-ib { height: 24px; }
   .sn-ib { flex: none; height: 30px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #202124; font: inherit; cursor: pointer; }
   .sn-ib:hover:not(:disabled) { background: rgba(0,0,0,0.14); }
   .sn-ib:disabled { opacity: 0.3; cursor: default; }
-  .sn-grip { width: 24px; padding-right: 3px; cursor: grab; font-size: 16px; font-weight: 700; line-height: 1; letter-spacing: -3px; touch-action: none; }
+  .sn-grip { width: 22px; padding-right: 3px; cursor: grab; font-size: 14px; font-weight: 700; line-height: 1; letter-spacing: -3px; touch-action: none; }
   .sn-card.drag .sn-grip { cursor: grabbing; }
-  .sn-ttl { flex: 1; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: #202124; font: inherit; font-size: 15px; font-weight: 700; text-overflow: ellipsis; user-select: text; -webkit-user-select: text; }
+  .sn-ttl { flex: 1; min-width: 0; height: 24px; box-sizing: border-box; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: #202124; font: inherit; font-size: 14px; font-weight: 700; text-overflow: ellipsis; user-select: text; -webkit-user-select: text; }
   .sn-ttl::placeholder { color: #5f6368; font-weight: 500; }
   .sn-ttl:focus { background: rgba(255,255,255,0.45); }
   .sn-pin { flex: none; font-size: 11px; background: rgba(0,0,0,0.12); padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
-  .sn-mv { flex: none; display: flex; flex-direction: column; }
-  .sn-mv .sn-ib { width: 20px; height: 15px; border-radius: 4px; font-size: 8px; line-height: 1; }
+  .sn-mv { flex: none; display: flex; gap: 2px; }
+  .sn-more .sn-mv button { width: 24px; padding: 0; background: transparent; font-size: 10px; line-height: 1; }
+  .sn-more .sn-mv button:disabled { opacity: 0.3; cursor: default; }
   .sn-fold { padding: 0 6px; font-size: 12px; }
-  .sn-rich { box-sizing: border-box; min-height: 40px; max-height: 160px; padding: 8px 12px 2px; font-size: 13.5px; line-height: 1.6; }
+  .sn-rich { box-sizing: border-box; min-height: 40px; max-height: 160px; padding: 6px 12px 2px; font-size: 13.5px; line-height: 1.6; }
   .sn-rich::-webkit-scrollbar { width: 6px; }
   .sn-rich::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.28); border-radius: 999px; }
-  .sn-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 1px; padding: 4px 4px 0 8px; }
-  .sn-tools .se-tool { min-width: 22px; padding: 0 3px; }
+  .sn-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 1px; padding: 4px 4px 0 6px; }
+  .sn-tools .se-tool { min-width: 20px; padding: 0 2px; }
+  .sn-tools .sn-linkbtn { padding: 0 5px; font-size: 11.5px; white-space: nowrap; }
+  .sn-rich [data-msg]::after { cursor: pointer; }      /* 메모 탭에서는 ✉︎ 를 누르면 원문 (바탕화면 메모 창은 보여 주기만) */
+  .sn-rich [data-msg]:hover::after { color: #0b3d91; }
   .sn-dots { display: flex; align-items: center; gap: 2px; margin-left: auto; }
   .sn-color { flex: none; box-sizing: border-box; width: 14px; height: 14px; padding: 0; border-radius: 50%; cursor: pointer; border: 2px solid rgba(0,0,0,0.22); }
   .sn-color[aria-pressed="true"] { border-color: #202124; }
-  .sn-morebtn { width: 24px; height: 26px; margin-left: 2px; padding-bottom: 6px; font-size: 14px; font-weight: 700; }
-  .sn-more { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 6px 12px 2px; }
-  .sn-more[hidden] { display: none; }
+  .sn-morebtn { width: 24px; padding-bottom: 6px; font-size: 14px; font-weight: 700; }
+  .sn-morebtn[aria-expanded="true"] { background: rgba(0,0,0,0.14); }
+  .sn-drawer { border-top: 1px solid rgba(0,0,0,0.12); margin-top: 2px; }
+  .sn-drawer[hidden] { display: none; }
+  .sn-more { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; padding: 4px 8px 2px; }
   .sn-more .when { flex: none; font-size: 11px; color: #4d5156; white-space: nowrap; }
-  .sn-more button { height: 32px; border: 1px solid rgba(0,0,0,0.25); border-radius: 8px; color: #202124; font: inherit; font-size: 12px; cursor: pointer; }
-  .sn-pinbtn { flex: 1; min-width: 116px; background: rgba(255,255,255,0.55); font-weight: 600; }
-  .sn-del { flex: none; padding: 0 12px; background: transparent; }
-  .sn-size { display: flex; align-items: center; justify-content: center; width: 100%; height: 14px; padding: 0; border: 0; background: transparent; cursor: ns-resize; touch-action: none; }
+  .sn-more button { height: 28px; white-space: nowrap; border: 1px solid rgba(0,0,0,0.25); border-radius: 8px; color: #202124; font: inherit; font-size: 12px; cursor: pointer; }
+  .sn-pinbtn { flex: 1; min-width: 104px; padding: 0 4px; background: rgba(255,255,255,0.55); font-weight: 600; }
+  .sn-del { flex: none; padding: 0 8px; background: transparent; }
+  .sn-size { display: flex; align-items: center; justify-content: center; width: 100%; height: 10px; padding: 0; border: 0; background: transparent; cursor: ns-resize; touch-action: none; }
   .sn-size i { display: block; width: 40px; height: 4px; border-radius: 2px; background: rgba(0,0,0,0.3); transition: width .12s, background .12s; }
   .sn-size:hover i, .sn-size:focus-visible i { width: 56px; background: rgba(0,0,0,0.6); }
   .sn-card button:focus-visible, .sn-ttl:focus-visible, .sn-rich:focus-visible { outline: 2px solid #202124; outline-offset: -2px; }
@@ -291,6 +311,9 @@
   .se-rich ul[data-chk] > li::before { content: "☐"; position: absolute; left: 3px; top: 0; font-size: 1.1em; cursor: pointer; }
   .se-rich ul[data-chk] > li[data-done]::before { content: "☑"; }
   .se-rich ul[data-chk] > li[data-done] { text-decoration: line-through; color: #5f6368; }
+  /* 쪽지를 연결한 줄: 줄 끝에 ✉︎ 를 CSS 로만 그림 (글 칸에 글자를 넣으면 메모 글에 저장돼 버림) */
+  .se-rich [data-msg] { position: relative; padding-right: 22px; }
+  .se-rich [data-msg]::after { content: "\2709\FE0E"; position: absolute; right: 3px; top: 0; color: #1a5fb4; font-size: 0.95em; font-style: normal; font-weight: 400; }
   .se-tool { flex: none; height: 26px; min-width: 24px; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: #202124; font: inherit; font-size: 13px; line-height: 1; cursor: pointer; }
   .se-tool:hover { background: rgba(0,0,0,0.12); }
   .se-bold { font-weight: 800; }
@@ -326,6 +349,8 @@
   .orig b { color: var(--text); }
   .actions { display: flex; gap: 8px; margin-top: 6px; }
   .actions.update-actions { flex-wrap: wrap; }
+  .actions.item-actions { flex-wrap: wrap; gap: 6px; }
+  .actions.item-actions .btn { white-space: nowrap; }
   .actions .btn.danger { color: var(--danger); }
   .actions .btn.okc { color: var(--ok); border-color: var(--ok); }
   .err { color: var(--danger); font-size: 12px; min-height: 16px; }
@@ -485,10 +510,13 @@
         <div class="plan-meta"><span id="planMeta"></span><span style="flex:1"></span><button class="btn" id="planRerun" type="button">다시 정리</button></div>
       </div>
       <div class="pane hidden" id="paneFeed">
-        <div class="chips" id="feedFilt">
-          <span class="fchip on" data-f="open">처리 안 한 것</span><span class="fchip" data-f="school">학교 업무</span><span class="fchip" data-f="all">전체(30일)</span>
-          <span style="flex:1"></span>
-          <span class="fchip on" data-s="">💬✉</span><span class="fchip" data-s="eztalk">💬 쪽지</span><span class="fchip" data-s="mail">✉ 메일</span>
+        <div class="fbox">
+          <div class="fsearch"><input id="feedQ" type="text" maxlength="200" placeholder="보낸 사람·내용으로 찾기" aria-label="받은 소식 찾기" autocomplete="off" spellcheck="false"><button class="btn" id="feedQX" type="button" aria-label="찾는 글 지우기" title="지우기" hidden>✕</button></div>
+          <div class="chips" id="feedFilt">
+            <span class="fchip on" data-f="open">처리 안 한 것</span><span class="fchip" data-f="school">학교 업무</span><span class="fchip" data-f="all">전체(30일)</span>
+            <span style="flex:1"></span>
+            <span class="fchip on" data-s="">💬✉</span><span class="fchip" data-s="eztalk">💬 쪽지</span><span class="fchip" data-s="mail">✉ 메일</span>
+          </div>
         </div>
         <div id="feedList"></div>
         <div class="statusbar" id="statusBar"></div>
@@ -625,7 +653,19 @@ function MockAPI() {
     { id: 1, source: "eztalk", sender: "교무부장", subject: "", received_at: ts(0, "08:45"), importance: "중요", category: "일정·마감", school_relevance: "학교 업무", summary: "학업성적관리위원회 회의 참석 요청", action_items: [], deadline: "", done: false },
     { id: 12, source: "mail", sender: "네이버페이 <pay@naver.com>", subject: "11월 혜택 안내", received_at: ts(-1, "19:02"), importance: "참고", category: "광고·소식", school_relevance: "일반", summary: "카드 결제 할인 이벤트 안내", action_items: [], deadline: "", done: false },
     { id: 13, source: "mail", sender: "연수원 <edu@cbe.go.kr>", subject: "AI 디지털교과서 직무연수 신청 안내", received_at: ts(-1, "11:20"), importance: "참고", category: "참고", school_relevance: "학교 업무", summary: "15시간 직무연수 신청을 금요일까지 받음", action_items: [], deadline: "", done: true },
+    // 받은 글 속 꺾쇠가 태그로 살아나지 않는지 보는 예시 (글자 그대로 보여야 함)
+    { id: 14, source: "eztalk", sender: "연구부 최○○", subject: "", received_at: ts(-2, "13:15"), importance: "참고", category: "참고", school_relevance: "학교 업무", summary: "수행평가 채점표 양식 안내 (<b>굵게</b> 가 글자 그대로 보여야 함)", action_items: ["채점표 양식 내려받기"], deadline: "", done: false,
+      body: "수행평가 채점표는 <b>굵게</b> 표시한 칸만 채워 주세요.\n<img src=x onerror=alert('escape-실패')> 이 줄은 그림이 아니라 글자로 보여야 해요.\n양식은 공유 폴더 & 연구부 게시판에 있어요." },
   ];
+  // 30일 넘은 옛 소식: 받은 소식 목록(feed)에는 안 나오고 찾기(feed_search)·원문(item)으로만 보임
+  const oldFeedItems = [
+    { id: 21, source: "eztalk", sender: "교무기획부 김○○", subject: "", received_at: ts(-41, "15:20"), importance: "참고", category: "참고", school_relevance: "학교 업무", summary: "다음 달 수업 나눔 참가 신청을 이번 주 안에 알려 달라는 안내", action_items: ["수업 나눔 신청 여부 정하기"], deadline: "", done: true,
+      body: "선생님들께 안내드립니다.\n다음 달 수업 나눔에 참여하실 선생님은 이번 주 안에 교무기획부로 알려 주세요.\n신청 방법은 붙임 안내문에 있습니다." },
+    { id: 22, source: "mail", sender: "보건실 한○○ <health@example.com>", subject: "건강 검진 회신서 모아 내기", received_at: ts(-75, "10:05"), importance: "중요", category: "처리 필요", school_relevance: "학교 업무", summary: "건강 검진 결과 회신서를 반별로 모아 보건실로 내 달라는 내용", action_items: ["회신서 반별로 모으기", "보건실에 내기"], deadline: "", done: false,
+      body: "[제목] 건강 검진 회신서 모아 내기\n\n담임 선생님들께,\n건강 검진 결과 회신서를 반별로 모아 보건실로 내 주시면 됩니다.\n궁금한 점은 보건실로 연락 주세요." },
+  ];
+  const allFeed = () => [...feedItems, ...oldFeedItems];
+  const mockBody = (x) => x.body || (x.source === "mail" ? `[제목] ${x.subject}\n\n선생님들께,\n${x.summary}\n자세한 내용은 첨부 양식을 확인해 주세요.` : x.summary);
   const query = new URLSearchParams(location.search);
   if (query.get("busy") === "1") {
     // 미리보기에서 한 화면 맞춤과 넓게 보기를 비교할 수 있는, 이번 달의 가상 일정들
@@ -654,9 +694,11 @@ function MockAPI() {
   };
   let noteId = 5;
   let stickies = [
-    { id: 1, title: "12월 할 일", body_html: '<ul data-chk="1"><li data-done="1">세특 마무리</li><li>기말고사 성적 확인</li><li>방학 안내문 보내기</li></ul>', color: "yellow", pinned: true, updated_at: noteAt(3) },
+    // 쪽지 연결(✉︎) 예시: 11 은 받은 소식에 있는 번호, 999 는 원문이 없는 번호
+    { id: 1, title: "12월 할 일", body_html: '<ul data-chk="1"><li data-done="1">세특 마무리</li><li data-msg="11">교육과정 운영 실태 점검표 제출</li><li>방학 안내문 보내기</li></ul><div data-msg="999">지난달 연수 안내 다시 보기</div>', color: "yellow", pinned: true, updated_at: noteAt(3) },
     { id: 2, title: "3반 학부모 상담", body_html: "<div><b>목요일 오후 4시</b>, 교실</div><div>준비: <u>성적표</u>, 출결 기록</div>", color: "green", pinned: true, updated_at: noteAt(40) },
-    { id: 3, title: "", body_html: "<div>교무실 프린터 토너 신청하기</div>", color: "pink", pinned: true, updated_at: noteAt(60 * 24) },
+    // 블록 없는 맨 글자 첫 줄(줄바꿈 글자 포함) 예시: ✉︎ 연결을 누르면 커서가 있는 한 줄만 감싸져야 함
+    { id: 3, title: "", body_html: "교무실 프린터 토너 신청하기\n복사 용지 두 상자도 같이<div>행정실에 물어보기</div>", color: "pink", pinned: true, updated_at: noteAt(60 * 24) },
     { id: 4, title: "", body_html: "<div>방학 중 직무연수 신청 기간 확인</div><div><s>1차 신청</s> 끝남</div>", color: "blue", pinned: false, folded: true, updated_at: noteAt(60 * 24 * 4) },
     { id: 5, title: "졸업앨범", body_html: "<ul><li>사진 파일 정리해서 보내기</li><li>학급 단체 사진 날짜 정하기</li></ul>", color: "gray", pinned: false, list_h: 110, updated_at: noteAt(60 * 24 * 6) },
   ].map((n, i) => ({ x: null, y: null, w: null, h: null, list_h: null, folded: false, sort_order: i, created_at: n.updated_at, body: noteText(n.body_html), ...n }));
@@ -722,10 +764,21 @@ function MockAPI() {
     feed: async (f, src) => feedItems.filter((x) => (f !== "open" || !x.done) && (f !== "school" || x.school_relevance === "학교 업무") && (!src || x.source === src))
       .sort((a, b) => f === "open" ? 0 : b.received_at.localeCompare(a.received_at)),
     reanalyze: async (i) => { await new Promise((r) => setTimeout(r, 1200)); const x = feedItems.find((y) => y.id === i); if (x) x._redone = true; return { ok: true, model: "claude_cli:opus" }; },
-    item: async (i) => { const x = feedItems.find((y) => y.id === i); const ev = evs.filter((e) => e.message_id === i && e.status !== "dismissed");
+    // 받은 소식 찾기: 낱말이 모두 보낸 사람·제목·본문 중 하나에 있는 것 (기간·처리 완료 제한 없음, 최신순, 맞은 줄은 snippet)
+    feed_search: async (q, limit) => {
+      const terms = String(q || "").trim().slice(0, 200).split(/\s+/).filter(Boolean).slice(0, 8).map((w) => w.slice(0, 50).toLowerCase());
+      if (!terms.length) return [];
+      const has = (s, w) => String(s || "").toLowerCase().includes(w);
+      return allFeed().filter((x) => terms.every((w) => [x.sender, x.subject, mockBody(x)].some((s) => has(s, w))))
+        .sort((a, b) => b.received_at.localeCompare(a.received_at)).slice(0, limit || 50)
+        .map((x) => ({ ...x, sender_short: x.sender.replace(/\s*<[^>]+>/g, "").trim() || x.sender,
+          snippet: mockBody(x).split("\n").map((l) => l.trim()).find((l) => terms.some((w) => has(l, w))) || "" }));
+    },
+    item: async (i) => { const x = allFeed().find((y) => y.id === i); if (!x) return null;   // 없는 번호(지워진 원문)는 null
+      const ev = evs.filter((e) => e.message_id === i && e.status !== "dismissed");
       const det = (x.id === 2 || x._redone) ? ["요청: 학급별 학교폭력 실태조사 참여율 입력", "마감: 오늘 16:00", "방법: 업무포털 → 학교폭력 실태조사 메뉴", "문의: 교감"] : [];
-      return { ...x, details: det, ai_model: "chatgpt_plan:gpt-6.1-sol", events: ev, body: x.source === "mail" ? `[제목] ${x.subject}\n\n선생님들께,\n${x.summary}\n자세한 내용은 첨부 양식을 확인해 주세요.` : x.summary, reason: "제출 기한이 이번 주이고 담임 업무와 관련됨", evidence: x.action_items[0] ? "금요일까지 제출 바랍니다" : "", school_reason: "학년 업무 관련 요청", school_evidence: "", verified: true }; },
-    set_done: async (i, d) => { feedItems.find((y) => y.id === i).done = d; return { ok: true }; },
+      return { ...x, details: det, ai_model: "chatgpt_plan:gpt-6.1-sol", events: ev, body: mockBody(x), reason: "제출 기한이 이번 주이고 담임 업무와 관련됨", evidence: x.action_items[0] ? "금요일까지 제출 바랍니다" : "", school_reason: "학년 업무 관련 요청", school_evidence: "", verified: true }; },
+    set_done: async (i, d) => { allFeed().find((y) => y.id === i).done = d; return { ok: true }; },
     status: async () => ({ messenger: "감시 중", mail: "2분마다 확인", mail_last_check: "17:40", messenger_error: "", mail_error: "", ai_last_error: "", ai_model: "chatgpt_plan", open_count: feedItems.filter((x) => !x.done).length }),
     check_mail_now: async () => ({ ok: true }),
     notes_list: async () => ({ ok: true, error: "", notes: stickies.slice()
@@ -1388,10 +1441,12 @@ const StickyEdit = (() => {
     ["strikeThrough", "취소선", "ab"], ["list", "글머리 목록", "☰"], ["check", "체크 칸", "☑"]];
   const toolbarHtml = () => TOOLS.map(([kind, name, label]) =>
     `<button class="se-tool se-${kind}" type="button" data-tool="${kind}" aria-label="${name}" title="${name}">${label}</button>`).join("");
-  // 화면에 넣기 전에 거름: 정해 둔 태그만 새로 만들어 남기고 속성은 체크 표시 둘뿐 (서버의 app/sticky_html.py 와 같은 규칙).
+  // 화면에 넣기 전에 거름: 정해 둔 태그만 새로 만들어 남기고 속성은 체크 표시 둘과 쪽지 연결(data-msg)뿐 (서버의 app/sticky_html.py 와 같은 규칙).
   // 서버가 이미 거른 글이라 보통은 그대로지만, 아직 서버를 안 거친 글(방금 친 것)을 다시 그릴 때도 같은 규칙을 지키게 함
   const KEEP = { B: "b", STRONG: "b", I: "i", EM: "i", U: "u", INS: "u", S: "s", STRIKE: "s", DEL: "s", DIV: "div", P: "div", BR: "br", UL: "ul", OL: "ul", LI: "li" };
   const DROP = ["SCRIPT", "STYLE", "HEAD", "TITLE", "IFRAME", "OBJECT", "TEMPLATE", "NOSCRIPT", "TEXTAREA", "SELECT", "SVG", "MATH", "NOFRAMES", "AUDIO", "VIDEO", "CANVAS"];
+  // 줄(div·li)의 쪽지 연결 번호: 숫자 1~15자리이고 0 이 아니면 앞의 0 을 떼고 남김, 아니면 표시만 버림 (sticky_html._msg_attr 와 같음)
+  const msgOf = (node) => { const v = node.getAttribute("data-msg"); return v !== null && /^[0-9]{1,15}$/.test(v) && /[1-9]/.test(v) ? String(Number(v)) : ""; };
   function clean(html) {
     const text = String(html || ""); if (!text) return "";
     const doc = new DOMParser().parseFromString(text, "text/html");   // 따로 떨어진 문서라 여기서는 아무것도 실행되지 않음
@@ -1404,6 +1459,7 @@ const StickyEdit = (() => {
       const el = document.createElement(tag);
       if (tag === "ul" && node.hasAttribute("data-chk")) el.setAttribute("data-chk", "1");
       if (tag === "li" && node.hasAttribute("data-done")) el.setAttribute("data-done", "1");
+      if ((tag === "div" || tag === "li") && msgOf(node)) el.setAttribute("data-msg", msgOf(node));   // li 는 data-done 다음 차례
       to.appendChild(el); if (tag !== "br") copy(node, el);
     });
     copy(doc.body, out);
@@ -1430,8 +1486,119 @@ const StickyEdit = (() => {
   document.addEventListener("compositionstart", (ev) => { composing = !!(ev.target && ev.target.closest && ev.target.closest(".se-rich")); });
   document.addEventListener("compositionend", () => { composing = false; });
   const hold = (ev) => { if (!composing) ev.preventDefault(); };   // 단추의 mousedown: 고른 글이 풀리지 않게
+  const isBlock = (n) => n && n.nodeType === 1 && ["DIV", "P", "UL", "OL", "LI"].includes(n.nodeName);
+  const hasNl = (n) => n && n.nodeType === 3 && n.nodeValue.includes("\n");
+  // 커서가 있는 줄 (가장 가까운 div·li). wrap 이면 글 칸 바로 아래 맨 글자 줄(블록 없는 첫 줄 등)을 div 로 감싸서 돌려줌 (보이는 글은 그대로)
+  function lineAt(ed, wrap) {
+    const node = caretNode(ed); if (!node) return null;
+    for (let el = node; el && el !== ed; el = el.parentNode) if (el.nodeName === "DIV" || el.nodeName === "LI") return el;
+    if (!wrap) return null;
+    const sel = window.getSelection();
+    let top = node, at = null;                       // at: 감싼 뒤 커서를 되돌릴 자리 [글 조각, 위치]
+    if (top === ed) {                                // 커서가 줄 사이에 걸려 있음: 바로 앞의 글 (앞이 줄바꿈 br·블록·없음이면 뒤의 것)
+      const prev = ed.childNodes[sel.anchorOffset - 1], next = ed.childNodes[sel.anchorOffset];
+      top = prev && prev.nodeName !== "BR" && !isBlock(prev) ? prev : next;
+      if (!top || isBlock(top)) return top && top.nodeName === "DIV" ? top : null;
+      if (top.nodeType === 3) at = [top, top === prev ? top.nodeValue.length : 0];   // 글 조각이면 아래 줄바꿈 글자 나누기도 탐
+    } else {
+      if (top.nodeType === 3) at = [top, sel.anchorOffset];
+      while (top.parentNode !== ed) top = top.parentNode;
+      if (isBlock(top)) return null;
+    }
+    let cutL = false, cutR = top.nodeName === "BR";  // 그쪽 줄 경계를 여기서 잘랐음 (이웃 글을 더 끌어오지 않음). br 하나뿐인 빈 줄은 거기서 끝
+    if (hasNl(top) && at && at[0] === top) {         // 줄바꿈 글자가 든 글 조각: 커서가 있는 한 줄만 떼어 냄 (줄바꿈 글자는 div 가 대신함)
+      const text = top.nodeValue; const s = at[1] > 0 ? text.lastIndexOf("\n", at[1] - 1) + 1 : 0; const e = text.indexOf("\n", at[1]);
+      if (e >= 0) { const rest = top.splitText(e); rest.nodeValue = rest.nodeValue.slice(1); cutR = true; }
+      if (s > 0) { const mid = top.splitText(s); top.nodeValue = top.nodeValue.slice(0, -1); top = mid; at = [mid, at[1] - s]; cutL = true; }
+    }
+    let first = top, last = top;
+    for (let p = cutL ? null : first.previousSibling; p && !isBlock(p) && p.nodeName !== "BR"; p = first.previousSibling) {
+      if (hasNl(p)) { const tail = p.splitText(p.nodeValue.lastIndexOf("\n") + 1); p.nodeValue = p.nodeValue.slice(0, -1); first = tail; break; }
+      first = p;
+    }
+    for (let n = cutR ? null : last.nextSibling; n && !isBlock(n); n = last.nextSibling) {
+      if (hasNl(n)) { const rest = n.splitText(n.nodeValue.indexOf("\n")); rest.nodeValue = rest.nodeValue.slice(1); last = n; break; }
+      last = n; if (n.nodeName === "BR") break;     // 줄 끝의 줄바꿈(br)까지 이 줄
+    }
+    const div = document.createElement("div"); ed.insertBefore(div, first);
+    for (let n = first, stop = false; n && !stop; ) { const next = n.nextSibling; stop = n === last; div.appendChild(n); n = next; }
+    if (!div.textContent && !div.querySelector("br")) div.appendChild(document.createElement("br"));
+    if (at && div.contains(at[0])) sel.collapse(at[0], Math.min(at[1], at[0].nodeValue.length));
+    else { const range = document.createRange(); range.selectNodeContents(div); range.collapse(false); sel.removeAllRanges(); sel.addRange(range); }
+    return div;
+  }
+  // 고른 범위에 걸친 줄 (가장 안쪽 div·li, 글 차례대로)
+  const pickedLines = (ed, r) => (r ? [...ed.querySelectorAll("div, li")].filter((el) => !el.querySelector("div, li") && r.intersectsNode(el)) : []);
+  // 고른 범위에 걸친 맨 글자 줄(글 칸 바로 아래, br·블록 사이)을 div 로 감쌈. 고른 범위는 되돌려 둠
+  function wrapBare(ed, r) {
+    const keep = [r.startContainer, r.startOffset, r.endContainer, r.endOffset];
+    const runs = []; let run = [];
+    [...ed.childNodes].forEach((n) => {
+      if (isBlock(n)) { if (run.length) runs.push(run); run = []; return; }
+      run.push(n); if (n.nodeName === "BR") { runs.push(run); run = []; }
+    });
+    if (run.length) runs.push(run);
+    runs.filter((nodes) => nodes.some((n) => r.intersectsNode(n))).forEach((nodes) => {   // br 하나뿐인 빈 줄도 한 줄로 셈
+      const div = document.createElement("div"); ed.insertBefore(div, nodes[0]); nodes.forEach((n) => div.appendChild(n));
+    });
+    if (keep[0] !== ed && keep[2] !== ed && ed.contains(keep[0]) && ed.contains(keep[2])) {
+      try { window.getSelection().setBaseAndExtent(...keep); } catch (_) { /* 무시 */ }
+    }
+  }
+  // 목록 만들기·풀기(브라우저 명령)는 줄을 새로 만들면서 줄의 속성을 버릴 수 있음 → 명령 전에 고른 줄들의 (글, 연결)을 차례대로 적어 두었다가
+  // 명령 뒤 같은 차례의 줄에 되돌림 (줄 수가 달라지면 차례를 지키며 글이 같은 줄을 찾음 — 앞쪽의 연결 안 된 같은 글 줄에 잘못 붙지 않게)
+  // 목록을 만들면 브라우저가 줄(div) 안에 목록을 넣어 두기도 함 → 연결은 목록 항목에만 두고 바깥 줄에서는 뗌 (봉투 표시가 둘 보이거나 풀 때 여러 줄이 한 연결로 뭉치지 않게)
+  function tidyLinks(ed) {
+    ed.querySelectorAll("div[data-msg]").forEach((line) => {
+      const list = line.querySelector("ul"); if (!list) return;
+      const first = list.querySelector("li");
+      if (first && !list.querySelector("li[data-msg]")) first.setAttribute("data-msg", line.getAttribute("data-msg"));
+      line.removeAttribute("data-msg");
+    });
+  }
+  function keepLinks(ed, run) { try { keepLinks0(ed, run); } finally { tidyLinks(ed); } }
+  function keepLinks0(ed, run) {
+    const sel = window.getSelection(); const range = () => (sel && sel.rangeCount ? sel.getRangeAt(0) : null);
+    const before = pickedLines(ed, range()).map((el) => [el.textContent, el.getAttribute("data-msg") || ""]);
+    run();
+    if (!before.some((b) => b[1])) return;
+    let r = range(); if (!r) return;
+    let after = pickedLines(ed, r);
+    if (after.length < before.length) { wrapBare(ed, r); r = range(); after = r ? pickedLines(ed, r) : []; }   // 목록을 풀어 맨 글자+br 이 됨
+    const put = (el, msg) => { if (msg && el.getAttribute("data-msg") !== msg) el.setAttribute("data-msg", msg); };
+    if (after.length === before.length) { before.forEach((b, i) => put(after[i], b[1])); return; }
+    let from = 0;
+    before.forEach(([text, msg]) => {
+      const j = after.findIndex((el, k) => k >= from && el.textContent === text);
+      if (j >= 0) { put(after[j], msg); from = j + 1; }
+    });
+  }
+  // Enter 직전에 글 칸에 있던 연결된 줄들 (Enter 뒤에 어느 줄이 새로 생겼는지 가리려고)
+  const linkedBefore = new WeakMap();
+  document.addEventListener("beforeinput", (ev) => {
+    if (ev.inputType !== "insertParagraph") return;
+    const ed = ev.target && ev.target.closest ? ev.target.closest(".se-rich") : null;
+    if (ed) linkedBefore.set(ed, new Set(ed.querySelectorAll("[data-msg]")));
+  });
+  // 연결된 줄에서 Enter: 새 줄에 연결이 따라가지 않게. 새로 생긴 줄이 낀 이웃 쌍이 같은 연결이면 글이 있는 줄(둘 다 있으면 앞 줄)에만 남김.
+  // 원래부터 같은 연결로 붙어 있던 두 줄([메모에 담기])은 건드리지 않음
+  function splitLink(ed) {
+    const old = linkedBefore.get(ed); linkedBefore.delete(ed);
+    const line = lineAt(ed, false); const msg = line && line.getAttribute("data-msg"); if (!msg) return;
+    const same = (el) => !!el && el.getAttribute("data-msg") === msg;
+    const fresh = (a, b) => !old || !old.has(a) || !old.has(b);     // 적어 둔 것이 없으면(옛 브라우저) 예전처럼
+    const prev = line.previousElementSibling, next = line.nextElementSibling;
+    const pair = same(prev) && fresh(prev, line) ? [prev, line] : same(next) && fresh(line, next) ? [line, next] : null;
+    if (!pair) return;
+    const full = (el) => el.textContent.replace(/[\s\u200b]/g, "") !== "";
+    (full(pair[0]) || !full(pair[1]) ? pair[1] : pair[0]).removeAttribute("data-msg");
+  }
   function exec(ed, kind) {          // 단추를 눌렀을 때
     focusEnd(ed);
+    if (kind === "list" || kind === "check") { keepLinks(ed, () => execList(ed, kind)); return; }
+    if (TOOLS.some((t) => t[0] === kind)) document.execCommand(kind);
+  }
+  function execList(ed, kind) {
     let list = listAt(ed);
     if (kind === "list") {
       if (list && list.hasAttribute("data-chk")) {             // 체크 칸 → 그냥 목록
@@ -1444,12 +1611,13 @@ const StickyEdit = (() => {
         if (!list) { document.execCommand("insertUnorderedList"); list = listAt(ed); }
         if (list) list.setAttribute("data-chk", "1");
       }
-    } else if (TOOLS.some((t) => t[0] === kind)) document.execCommand(kind);
+    }
   }
   function onInput(ed, ev) {         // 글을 친 뒤 (저장하기 전에 부름)
     const type = ev ? ev.inputType : "";
     if (type === "insertParagraph") {                          // 끝낸 줄에서 Enter: 새 줄은 안 끝낸 것으로
       const li = up(caretNode(ed), ed, "LI"); if (li) li.removeAttribute("data-done");
+      splitLink(ed);                                           // 연결된 줄에서 Enter: 연결은 한 줄에만
     }
     if (type === "insertFromDrop" || type === "insertFromPaste") {   // 브라우저가 직접 넣은 것(메모 안에서 끌어 옮기기)은 바로 거름
       const html = clean(ed.innerHTML); if (html !== ed.innerHTML) ed.innerHTML = html;
@@ -1487,7 +1655,7 @@ const StickyEdit = (() => {
     } else focusEnd(ed);
     insertPlain(ev, ev.dataTransfer);
   }
-  return { toolbarHtml, clean, hold, exec, onInput, onClick, onPaste, onDrop };
+  return { toolbarHtml, clean, hold, exec, onInput, onClick, onPaste, onDrop, lineAt };
 })();
 /* STICKY-EDIT END */
 
@@ -1499,7 +1667,7 @@ const STICKY_H_MIN = 40, STICKY_H_MAX = 600;   // 글 칸 높이 범위 (storage
 let stickyNotes = [], stickyFilter = "all", stickySeq = 0, stickyLoadSeq = 0, stickyStale = false;
 let stickyDrag = null, stickySizing = null;    // 끌어서 순서 옮기는 중 / 길이 조절하는 중
 let stickyOrderJob = Promise.resolve();        // 순서 저장은 한 번에 하나씩 (나중에 정한 순서가 남게)
-const stickyMore = new Set();                  // '…'(더 보기) 줄을 펼쳐 둔 메모
+const stickyMore = new Set();                  // '…' 로 단추 서랍(꾸미기·색·붙이기·지우기)을 꺼내 둔 메모. 처음엔 넣어 둠
 const stickyTimers = {}, stickyPending = {};   // 메모 번호 → 저장 타이머 / 아직 안 보낸 바뀐 칸
 const stickySending = {};                      // 메모 번호 → 보내는 중인 저장 (메모마다 한 번에 하나씩)
 const stickyInFlight = {};                     // 메모 번호 → 지금 보내고 있는 바뀐 칸 (응답이 오기 전에 받은 목록이 옛 글로 덮지 않게)
@@ -1575,20 +1743,23 @@ function stickyCardHtml(n) {
       <button class="sn-ib sn-grip" type="button" data-k="grip" aria-label="끌어서 순서 옮기기 (화살표 위·아래 키도 됨)" title="끌어서 순서 옮기기">⋮⋮</button>
       <input class="sn-ttl" type="text" data-k="title" aria-label="메모 제목" maxlength="200" placeholder="${esc(hint)}" value="${esc(String(n.title || ""))}">
       ${n.pinned ? '<span class="sn-pin" title="바탕화면에 붙어 있음">붙음</span>' : ""}
-      <span class="sn-mv"><button class="sn-ib" type="button" data-k="up" aria-label="한 칸 위로" title="한 칸 위로">▲</button><button class="sn-ib" type="button" data-k="down" aria-label="한 칸 아래로" title="한 칸 아래로">▼</button></span>
+      ${folded ? "" : `<button class="sn-ib sn-morebtn" type="button" data-k="more" aria-label="꾸미기·색·붙이기 단추 꺼내기" title="꾸미기·색·붙이기 단추를 꺼내거나 넣기" aria-expanded="${more}">…</button>`}
       <button class="sn-ib sn-fold" type="button" data-k="fold" aria-expanded="${!folded}">${folded ? "펼치기" : "접기"}</button>
     </div>`;
   if (folded) return `<section class="sn-card" data-note="${id}" style="background:${bg}">${head1}</section>`;
   return `<section class="sn-card" data-note="${id}" style="background:${bg}">${head1}
     <div class="sn-rich se-rich" data-k="body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="메모 내용" data-ph="내용을 쓰세요" spellcheck="false"${height}>${StickyEdit.clean(n.body_html)}</div>
+    <div class="sn-drawer"${more ? "" : " hidden"}>
     <div class="sn-tools" role="toolbar" aria-label="글자 꾸미기">${StickyEdit.toolbarHtml()}
+      <button class="se-tool sn-linkbtn" type="button" data-k="link" aria-label="커서가 있는 줄에 쪽지 연결" title="커서가 있는 줄에 받은 쪽지를 연결해요 (줄 끝 ✉︎ 를 누르면 원문)">✉︎ 연결</button>
       <span class="sn-dots" role="group" aria-label="메모 색">${STICKY_COLORS.map(([color, name, , dot]) =>
-        `<button class="sn-color" type="button" data-k="c-${color}" data-color="${color}" aria-label="${name}" title="${name}" aria-pressed="${n.color === color}" style="background:${dot}"></button>`).join("")}
-        <button class="sn-ib sn-morebtn" type="button" data-k="more" aria-label="더 보기" title="더 보기 (바탕화면에 붙이기·지우기)" aria-expanded="${more}">…</button></span>
+        `<button class="sn-color" type="button" data-k="c-${color}" data-color="${color}" aria-label="${name}" title="${name}" aria-pressed="${n.color === color}" style="background:${dot}"></button>`).join("")}</span>
     </div>
-    <div class="sn-more"${more ? "" : " hidden"}><span class="when">${esc(stickyWhen(n.updated_at))}</span>
+    <div class="sn-more"><span class="when">${esc(stickyWhen(n.updated_at))}</span>
+      <span class="sn-mv"><button type="button" data-k="up" aria-label="한 칸 위로" title="한 칸 위로">▲</button><button type="button" data-k="down" aria-label="한 칸 아래로" title="한 칸 아래로">▼</button></span>
       <button class="sn-pinbtn" type="button" data-k="pin">${n.pinned ? "바탕화면에서 떼기" : "바탕화면에 붙이기"}</button>
       <button class="sn-del" type="button" data-k="del">지우기</button></div>
+    </div>
     <button class="sn-size" type="button" data-k="size" aria-label="끌어서 길이 조절 (화살표 위·아래 키도 됨)" title="끌어서 길이 조절"><i></i></button>
   </section>`;
 }
@@ -1654,8 +1825,9 @@ function stickyRefresh() {
   all.textContent = shown.some((n) => !n.folded) ? "모두 접기" : "모두 펼치기";
   const cards = [...$("snList").querySelectorAll("[data-note]")];
   cards.forEach((card, i) => {
-    card.querySelector('[data-k="up"]').disabled = i === 0;
-    card.querySelector('[data-k="down"]').disabled = i === cards.length - 1;
+    const up = card.querySelector('[data-k="up"]'); const down = card.querySelector('[data-k="down"]');   // 접은 카드에는 없음 (손잡이로 옮김)
+    if (up) up.disabled = i === 0;
+    if (down) down.disabled = i === cards.length - 1;
   });
 }
 // 카드에서 색·붙임 표시·고친 때만 고침 (글 칸을 새로 그리지 않음 — 한글 조합이 끊기지 않게)
@@ -1671,7 +1843,7 @@ function stickyPatchCard(n) {
   if (mark && !n.pinned) mark.remove();
   else if (!mark && n.pinned) {
     const span = document.createElement("span"); span.className = "sn-pin"; span.title = "바탕화면에 붙어 있음"; span.textContent = "붙음";
-    bar.insertBefore(span, bar.querySelector(".sn-mv"));
+    bar.insertBefore(span, bar.querySelector('[data-k="more"]') || bar.querySelector('[data-k="fold"]'));
   }
 }
 function stickyRedrawCard(id) {          // 카드 하나만 새로 그림 (접기·펼치기)
@@ -1751,7 +1923,7 @@ function stickyFoldAll() {
   drawStickyNotes();
 }
 function stickyToggleMore(id) {
-  const card = stickyCard(id); const row = card && card.querySelector(".sn-more"); if (!row) return;
+  const card = stickyCard(id); const row = card && card.querySelector(".sn-drawer"); if (!row) return;
   const on = !stickyMore.has(id);
   if (on) stickyMore.add(id); else stickyMore.delete(id);
   row.hidden = !on;
@@ -1887,7 +2059,7 @@ function bindStickyNotes() {
   $("snNew").onclick = stickyNew;
   $("snFoldAll").onclick = stickyFoldAll;
   document.querySelectorAll("#snFilt [data-snf]").forEach((chip) => chip.onclick = () => { stickyFilter = chip.dataset.snf; drawStickyNotes(); });
-  list.addEventListener("mousedown", (ev) => { if (ev.target.closest("[data-tool]")) StickyEdit.hold(ev); });   // 꾸미기 단추를 눌러도 고른 글이 풀리지 않게
+  list.addEventListener("mousedown", (ev) => { if (ev.target.closest('[data-tool], [data-k="more"], [data-k="link"]')) StickyEdit.hold(ev); });   // 꾸미기·연결 단추를 눌러도 고른 글·커서가 풀리지 않게
   list.addEventListener("click", (ev) => {
     const tool = ev.target.closest("[data-tool]");
     if (tool && list.contains(tool)) {
@@ -1896,11 +2068,16 @@ function bindStickyNotes() {
       return;
     }
     const ed = bodyAt(ev.target);
-    if (ed) { if (StickyEdit.onClick(ed, ev)) saveBody(ed); return; }
+    if (ed) {
+      if (StickyEdit.onClick(ed, ev)) { saveBody(ed); return; }          // 체크 칸 누르기
+      const line = stickyLinkHit(ed, ev); if (line) stickyLinkOpen(ed, line);   // 줄 끝 ✉︎ 누르기: 원문 보기
+      return;
+    }
     const el = ev.target.closest("[data-k]"); if (!el || !list.contains(el)) return;
     const id = idOf(el); const n = stickyFind(id); if (!n) return;
     const k = el.dataset.k;
-    if (k === "fold") stickyFold(id);
+    if (k === "link") { const body = bodyIn(el); if (body) stickyLinkPick(body); }
+    else if (k === "fold") stickyFold(id);
     else if (k === "up" || k === "down") stickyMove(id, k === "up" ? -1 : 1);
     else if (k === "more") stickyToggleMore(id);
     else if (k === "pin") stickySet(id, { pinned: !n.pinned }, n.pinned
@@ -1971,15 +2148,59 @@ window.stickyOpenNote = async (noteId) => {
   card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 1500);
 };
 
+/* ---------- 받은 소식 찾기 ----------
+   받은 글(보낸 사람·제목·요약·본문 줄)은 믿을 수 없는 글: 먼저 esc() 로 글자로 바꾸고, 그 위에서 같은 방식으로 바꾼 낱말만 <mark> 로 감쌈 */
+let feedQuery = "", feedSeq = 0, feedQTimer = 0;
+// 찾는 낱말: 서버(storage.search_messages)처럼 빈칸으로 나눠 8개까지, 낱말마다 50자까지
+const searchTerms = (q) => String(q || "").trim().slice(0, 200).split(/\s+/).filter(Boolean).slice(0, 8).map((w) => w.slice(0, 50));
+function markTerms(text, terms) {
+  const safe = esc(text);
+  const words = [...new Set((terms || []).map((w) => esc(w)).filter(Boolean))].sort((a, b) => b.length - a.length);
+  if (!words.length) return safe;
+  // 낱말을 먼저 맞추고, 아니면 &amp; 같은 글자 표시를 통째로 건너뜀 (낱말 'amp' 가 표시 속을 갈라 놓지 않게)
+  const re = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})|&(?:amp|lt|gt|quot|#39);`, "gi");
+  return safe.replace(re, (m, hit) => (hit ? `<mark>${m}</mark>` : m));
+}
+// 받은 소식 한 줄 (목록·찾기·쪽지 고르기 창이 같이 씀). terms 를 주면 낱말 강조 + 맞은 본문 줄(snippet)
+function feedRowHtml(r, terms) {
+  const hl = (s) => (terms ? markTerms(s, terms) : esc(s));
+  return `<div class="item fi imp-${esc(r.importance)} ${r.done ? "done" : ""}" data-mid="${Number(r.id)}">
+      <div class="fhead"><span>${SRC_ICON[r.source] || "📝"}</span><span class="who">${hl(r.sender_short || r.sender)}</span>
+        ${r.school_relevance === "학교 업무" ? '<span class="tagl school">학교</span>' : ""}<span class="tagl">${esc(r.importance)}</span><span class="tm">${esc(fmtTime(r.received_at))}</span></div>
+      ${r.subject ? `<div class="subj">${hl(r.subject)}</div>` : ""}
+      <div class="sum">${hl(r.summary)}${r.action_items && r.action_items.length ? " · 할 일: " + hl(r.action_items[0]) : ""}</div>
+      ${terms && r.snippet ? `<div class="snip">“${hl(r.snippet)}”</div>` : ""}</div>`;
+}
+function feedSearchInput() {           // 치고 잠깐(0.25초) 쉬면 찾음 (한글 조합 중에도 그대로 둠 — 칸은 다시 그리지 않음)
+  $("feedQX").hidden = !$("feedQ").value;
+  clearTimeout(feedQTimer);
+  feedQTimer = setTimeout(() => {
+    feedQuery = $("feedQ").value.trim();
+    if (sideTab === "feed" && !$("side").classList.contains("hidden")) renderFeed();   // 다른 탭으로 갔으면 돌아올 때 찾음
+  }, 250);
+}
+function feedSearchReset() {           // 찾기를 비움 (그리지는 않음)
+  clearTimeout(feedQTimer); $("feedQ").value = ""; $("feedQX").hidden = true; feedQuery = "";
+}
+function feedSearchClear() { feedSearchReset(); renderFeed(); $("feedQ").focus(); }
+
 async function renderFeed() {
-  const [rows, st] = await Promise.all([api.feed(feedF, feedS, 80), api.status()]);
-  $("feedList").innerHTML = rows.length ? rows.map((r) => `<div class="item fi imp-${r.importance} ${r.done ? "done" : ""}" data-mid="${r.id}">
-      <div class="fhead"><span>${SRC_ICON[r.source] || "📝"}</span><span class="who">${esc(r.sender_short || r.sender)}</span>
-        ${r.school_relevance === "학교 업무" ? '<span class="tagl school">학교</span>' : ""}<span class="tagl">${esc(r.importance)}</span><span class="tm">${fmtTime(r.received_at)}</span></div>
-      ${r.subject ? `<div class="subj">${esc(r.subject)}</div>` : ""}
-      <div class="sum">${esc(r.summary)}${r.action_items && r.action_items.length ? " · 할 일: " + esc(r.action_items[0]) : ""}</div></div>`).join("")
-    : `<div class="empty">${feedF === "all" ? "최근 30일 동안 받은 소식이 없습니다." : feedF === "school" ? "최근 30일 동안 학교 업무로 판단된 소식이 없습니다." : "처리할 소식이 없습니다. 👍"}</div>`;
+  const seq = ++feedSeq;                // 늦게 온 옛 응답(앞 낱말로 찾은 것, 찾기 전 목록)은 버림
+  const terms = searchTerms(feedQuery); const searching = terms.length > 0;
+  let rows = [], failed = false;
+  const status = Promise.resolve().then(() => api.status()).catch(() => null);   // 상태를 못 읽어도 목록은 보임
+  try { rows = (await (searching ? api.feed_search(feedQuery, 50) : api.feed(feedF, feedS, 80))) || []; }
+  catch (ex) { rows = []; failed = true; }
+  const st = await status;
+  if (seq !== feedSeq) return;
+  $("feedFilt").classList.toggle("idle", searching);   // 찾는 동안은 걸러 보기가 적용되지 않음
+  const empty = failed ? (searching ? "찾지 못했어요. 잠시 뒤 다시 해 보세요." : "받은 소식을 불러오지 못했어요. 잠시 뒤 다시 열어 보세요.")
+    : searching ? "찾는 쪽지가 없어요. 다른 낱말로 찾아 보세요."
+    : feedF === "all" ? "최근 30일 동안 받은 소식이 없습니다." : feedF === "school" ? "최근 30일 동안 학교 업무로 판단된 소식이 없습니다." : "처리할 소식이 없습니다. 👍";
+  const hint = searching && rows.length ? `<div class="fhint">찾은 것 ${rows.length}건${rows.length >= 50 ? "(최근 50건까지)" : ""} · 옛 것과 처리 완료한 것도 포함</div>` : "";
+  $("feedList").innerHTML = rows.length ? hint + rows.map((r) => feedRowHtml(r, searching ? terms : null)).join("") : `<div class="empty">${empty}</div>`;
   $("feedList").querySelectorAll(".fi").forEach((el) => el.addEventListener("click", () => openItem(Number(el.dataset.mid))));
+  if (!st) return;                      // 상태를 못 읽었으면 아래 상태 줄은 그대로 둠
   const warn = [st.messenger_error, st.mail_error, st.ai_last_error, st.ai_fallback_error].filter(Boolean);
   $("statusBar").innerHTML = `💬 쪽지: ${esc(st.messenger || "꺼짐")}<br>✉ 메일: ${esc(st.mail || "꺼짐")}${st.mail_last_check ? ` · 마지막 ${esc(st.mail_last_check)}` : ""}
     ${st.mail && st.mail !== "꺼짐" ? ' <a href="#" id="mailNow" style="color:var(--accent)">지금 확인</a>' : ""}
@@ -1991,8 +2212,11 @@ async function updateFeedCount() {
   try { const st = await api.status(); const n = st.open_count || 0; const el = $("feedN"); el.textContent = n; el.style.display = n ? "" : "none"; } catch (e) { /* 미리보기 */ }
 }
 
-async function openItem(mid) {
-  const x = await api.item(mid); if (!x) return;
+// link: 메모 줄의 ✉︎ 에서 열었을 때 그 줄 (stickyLineRef) → [연결 끊기]. 원문이 없으면 '원문이 지워졌어요'
+async function openItem(mid, link) {
+  let x = null;
+  try { x = await api.item(mid); } catch (ex) { x = null; }
+  if (!x) { if (link) openLinkMissing(mid, link); return; }
   const isMail = x.source === "mail";
   const body = (x.body || "").replace(/^\[제목\][^\n]*\n\n?/, "");
   $("dialog2").innerHTML = `
@@ -2010,9 +2234,11 @@ async function openItem(mid) {
     ${x.events && x.events.length ? `<div class="field"><label>캘린더 일정 <span class="muted">(누르면 그 일정으로)</span></label><div>${x.events.map((e, i) =>
       `<button class="evlink" data-ev="${i}">📅 ${esc(fmtDate(e.date))} ${esc(e.start_time || "종일")} ${esc(e.title)} ${e.status === "suggested" ? "(제안)" : ""}</button>`).join("")}</div></div>` : ""}
     ${x.verified === false ? `<div class="err" style="color:var(--sugg)">AI 답 일부가 원문에서 확인되지 않아 고쳤습니다. 원문을 확인하세요.</div>` : ""}
-    <details class="raw" ${isMail ? "" : "open"}><summary>원문 보기</summary><div class="orig">${esc(body)}</div></details>
-    <div class="actions"><button class="btn ${x.done ? "" : "okc"}" id="iDone">${x.done ? "처리 안 함으로 되돌리기" : "✓ 처리 완료"}</button>
+    <details class="raw" ${isMail && !link ? "" : "open"}><summary>원문 보기</summary><div class="orig">${esc(body)}</div></details>
+    <div class="actions item-actions"><button class="btn ${x.done ? "" : "okc"}" id="iDone">${x.done ? "처리 안 함으로 되돌리기" : "✓ 처리 완료"}</button>
       <button class="btn" id="iCopy">요약 복사</button><button class="btn" id="iRedo" title="지금 AI 설정으로 다시 분석합니다">다시 분석</button>
+      ${link ? '<button class="btn danger" id="iUnlink" title="메모 줄과 이 쪽지의 연결만 끊어요 (메모 글·원문은 그대로)">연결 끊기</button>'
+        : '<button class="btn" id="iToMemo" title="새 메모를 만들어 할 일(없으면 요약)을 줄로 담고 이 쪽지를 연결해요">메모에 담기</button>'}
       <div class="spacer"></div><button class="btn" id="iClose">닫기</button></div>
     <div class="err" id="iErr"></div>${x.ai_model ? `<div class="muted" style="text-align:right">분석: ${esc(x.ai_model)}</div>` : ""}`;
   $("iDone").onclick = async () => { await api.set_done(mid, !x.done); $("scrim2").classList.remove("on"); toast(x.done ? "되돌렸습니다." : "처리 완료로 표시했습니다."); renderSide(); updateFeedCount(); };
@@ -2022,7 +2248,7 @@ async function openItem(mid) {
     let r;
     try { r = await api.reanalyze(mid); } catch (ex) { r = { ok: false, error: String(ex.message || ex) }; }
     if (!r || !r.ok) { $("iErr").textContent = (r && r.error) || "다시 분석하지 못했습니다."; b.disabled = false; b.textContent = "다시 분석"; return; }
-    toast("다시 분석했습니다."); render(); renderSide(); openItem(mid);
+    toast("다시 분석했습니다."); render(); renderSide(); openItem(mid, link);
   };
   $("dialog2").querySelectorAll(".evlink").forEach((el) => el.onclick = () => {
     const e = x.events[Number(el.dataset.ev)]; if (!e) return;
@@ -2030,8 +2256,109 @@ async function openItem(mid) {
     const [y, m] = e.date.split("-").map(Number); cur = { y, m }; render();
     openEdit({ ...e, sender: x.sender });
   });
+  if (link) $("iUnlink").onclick = () => stickyLinkSet(link, 0, mid);
+  else $("iToMemo").onclick = (ev) => stickyFromItem(x, ev.currentTarget);
   $("iClose").onclick = () => $("scrim2").classList.remove("on");
   $("scrim2").classList.add("on");
+}
+function openLinkMissing(mid, link) {
+  $("dialog2").classList.remove("wide");
+  $("dialog2").innerHTML = `<h2>✉︎ 원문이 지워졌어요</h2>
+    <div class="muted" style="margin-bottom:12px;line-height:1.6">이 줄에 연결한 쪽지를 찾지 못했어요. 메모 글은 그대로 있어요.<br>연결을 끊으면 줄 끝의 ✉︎ 표시가 없어져요.</div>
+    <div class="actions"><button class="btn danger" id="iUnlink">연결 끊기</button><div class="spacer"></div><button class="btn" id="iClose">닫기</button></div>`;
+  $("iUnlink").onclick = () => stickyLinkSet(link, 0, mid);
+  $("iClose").onclick = closeDialog2;
+  $("scrim2").classList.add("on");
+}
+
+/* ---------- 메모 줄의 쪽지 연결 (✉︎) ----------
+   줄(div·li)에 data-msg="쪽지 번호" 를 붙이고, 표시(✉︎)는 CSS 로만 그림. 연결·끊기는 평소 글 입력과 같은 길(stickyQueue)로 저장.
+   고르는 창·원문 창이 떠 있는 사이에 카드를 새로 그릴 수 있어서, 줄은 (메모 번호, 줄 차례, 줄 글)로 적어 두었다가 다시 찾음 */
+const stickyLines = (ed) => [...ed.querySelectorAll("div, li")];
+const stickyLineRef = (id, ed, line) => ({ id, index: stickyLines(ed).indexOf(line), text: line.textContent });
+function stickyLineFind(ref) {
+  const card = stickyCard(ref.id); const ed = card && card.querySelector('[data-k="body"]'); if (!ed) return null;
+  const line = stickyLines(ed)[ref.index];
+  return line && line.textContent === ref.text ? { ed, line } : null;
+}
+// mid: 붙일 쪽지 번호 (0 = 끊기). expect: 끊을 때 그 줄이 아직 이 쪽지에 연결돼 있어야 함
+function stickyLinkSet(ref, mid, expect) {
+  const found = stickyLineFind(ref);
+  if (!found || (expect && found.line.getAttribute("data-msg") !== String(expect))) {
+    toast("메모 줄이 그 사이에 바뀌었어요. 메모를 확인하고 다시 해 주세요."); return;
+  }
+  if (mid) found.line.setAttribute("data-msg", String(mid)); else found.line.removeAttribute("data-msg");
+  stickyQueue(ref.id, { body_html: found.ed.innerHTML });
+  closeDialog2();
+  toast(mid ? "쪽지를 연결했어요. 줄 끝 ✉︎ 를 누르면 원문이 보여요." : "연결을 끊었어요. 쪽지 원문은 받은 소식에 그대로 있어요.");
+}
+// 줄 끝 ✉︎ 자리(오른쪽 여백)를 눌렀으면 그 줄
+function stickyLinkHit(ed, ev) {
+  const line = ev.target && ev.target.closest ? ev.target.closest("[data-msg]") : null;
+  if (!line || !ed.contains(line)) return null;
+  const box = line.getBoundingClientRect();
+  return ev.clientX >= box.right - 22 && ev.clientX <= box.right ? line : null;
+}
+function stickyLinkOpen(ed, line) {
+  const mid = Number(line.getAttribute("data-msg")); const card = ed.closest("[data-note]");
+  if (!(mid > 0) || !card) return;
+  openItem(mid, stickyLineRef(Number(card.dataset.note), ed, line));
+}
+// [✉︎ 연결]: 커서가 있는 줄에 붙일 쪽지를 고르는 창
+function stickyLinkPick(ed) {
+  const card = ed.closest("[data-note]"); if (!card) return;
+  const id = Number(card.dataset.note); const before = ed.innerHTML;
+  const line = StickyEdit.lineAt(ed, true);
+  if (!line) { toast("연결할 줄에 커서를 두세요."); return; }
+  if (ed.innerHTML !== before) stickyQueue(id, { body_html: ed.innerHTML });   // 맨 글자 줄을 div 로 감쌌음 (보이는 글은 그대로)
+  const ref = stickyLineRef(id, ed, line); const cur = Number(line.getAttribute("data-msg")) || 0;
+  const d = $("dialog2"); d.classList.remove("wide");
+  d.innerHTML = `<h2>✉︎ 어느 쪽지와 연결할까요?</h2>
+    <div class="lk-line">고른 줄: ${esc(ref.text.trim().slice(0, 60) || "(빈 줄)")}</div>
+    <div class="fsearch"><input id="lkQ" type="text" maxlength="200" placeholder="보낸 사람·내용으로 찾기" aria-label="연결할 쪽지 찾기" autocomplete="off" spellcheck="false"><button class="btn" id="lkX" type="button" aria-label="찾는 글 지우기" title="지우기" hidden>✕</button></div>
+    <div class="lk-list" id="lkList"><div class="empty">불러오는 중…</div></div>
+    <div class="actions">${cur ? '<button class="btn danger" id="lkCut">연결 끊기</button>' : ""}<div class="spacer"></div><button class="btn" id="lkClose">닫기</button></div>`;
+  const box = $("lkList"), input = $("lkQ"); let seq = 0, timer = 0;
+  const open = () => box.isConnected && $("scrim2").classList.contains("on");   // 이 고르는 창이 아직 떠 있음
+  const stop = () => { clearTimeout(timer); seq++; };                        // 닫거나 골랐으면 남은 찾기를 그만둠
+  const load = async () => {
+    if (!open()) return;
+    const my = ++seq; const q = input.value.trim(); const terms = searchTerms(q);
+    let rows;
+    try { rows = terms.length ? await api.feed_search(q, 50) : await api.feed("all", "", 30); } catch (ex) { rows = []; }
+    if (my !== seq || !open()) return;              // 늦게 온 옛 응답·닫힌 창
+    rows = rows || [];
+    const hint = terms.length ? (rows.length ? `찾은 것 ${rows.length}건 · 옛 것과 처리 완료한 것도 포함` : "")
+      : "요즘 받은 소식이에요. 옛 쪽지는 위 칸에 써서 찾으세요.";
+    box.innerHTML = `<div class="fhint">${esc(hint)}</div>` + (rows.length ? rows.map((r) => feedRowHtml(r, terms.length ? terms : null)).join("")
+      : `<div class="empty">${terms.length ? "찾는 쪽지가 없어요. 다른 낱말로 찾아 보세요." : "최근 30일 동안 받은 소식이 없어요."}</div>`);
+  };
+  const clearBtn = $("lkX");
+  input.addEventListener("input", () => { clearBtn.hidden = !input.value; clearTimeout(timer); timer = setTimeout(load, 250); });
+  clearBtn.onclick = () => { clearTimeout(timer); input.value = ""; clearBtn.hidden = true; load(); input.focus(); };
+  box.addEventListener("click", (ev) => { const row = ev.target.closest("[data-mid]"); if (row) { stop(); stickyLinkSet(ref, Number(row.dataset.mid)); } });
+  if (cur) $("lkCut").onclick = () => { stop(); stickyLinkSet(ref, 0, cur); };
+  $("lkClose").onclick = () => { stop(); closeDialog2(); };
+  $("scrim2").classList.add("on");
+  input.focus();
+  load();
+}
+// 받은 소식 상세의 [메모에 담기]: 새 메모를 만들어 할 일(없으면 요약·제목 한 줄)을 담고 줄마다 이 쪽지를 연결
+async function stickyFromItem(x, btn) {
+  const mid = Number(x && x.id); if (!(mid > 0)) return;
+  if (btn) { if (btn.disabled) return; btn.disabled = true; }      // 빠르게 두 번 눌러도 메모는 하나만
+  const who = String(x.sender || "").replace(/\s*<[^>]+>/g, "").trim() || String(x.sender || "");
+  const title = (String(x.subject || "").trim() || who).slice(0, 60);
+  const todo = (Array.isArray(x.action_items) ? x.action_items : []).map((a) => String(a || "").trim()).filter(Boolean);
+  const one = String(x.summary || "").trim() || String(x.subject || "").trim() || (who ? who + " 쪽지" : "받은 소식");
+  const body_html = todo.length ? `<ul data-chk="1">${todo.map((a) => `<li data-msg="${mid}">${esc(a)}</li>`).join("")}</ul>`
+    : `<div data-msg="${mid}">${esc(one)}</div>`;
+  const r = await stickyCall(() => api.note_create({ title, body_html }), "메모를 만들지 못했어요.");
+  if (!r || !r.note) { if (btn) btn.disabled = false; return; }
+  stickySeq++;
+  closeDialog2();
+  await window.stickyOpenNote(r.note.id);   // 메모 탭으로 가서 그 메모를 잠깐 강조
+  toast("메모에 담았어요. 줄 끝 ✉︎ 를 누르면 원문이 보여요.");
 }
 
 async function renderSide() {
@@ -2295,8 +2622,11 @@ function bindUI() {
   document.querySelectorAll(".tab").forEach((t) => t.onclick = () => { showSideTab(t.dataset.tab); renderSide(); });
   bindStickyNotes();
   $("planRerun").onclick = async () => { $("planRerun").disabled = true; try { await renderToday(true); toast("지금 자료로 다시 정리했어요."); } finally { $("planRerun").disabled = false; } };
-  document.querySelectorAll("#feedFilt [data-f]").forEach((c) => c.onclick = () => { feedF = c.dataset.f; document.querySelectorAll("#feedFilt [data-f]").forEach((x) => x.classList.toggle("on", x === c)); renderFeed(); });
-  document.querySelectorAll("#feedFilt [data-s]").forEach((c) => c.onclick = () => { feedS = c.dataset.s; document.querySelectorAll("#feedFilt [data-s]").forEach((x) => x.classList.toggle("on", x === c)); renderFeed(); });
+  // 걸러 보기 칩: 찾는 중이었으면 찾기를 비우고 그 칩의 목록으로
+  document.querySelectorAll("#feedFilt [data-f]").forEach((c) => c.onclick = () => { feedF = c.dataset.f; document.querySelectorAll("#feedFilt [data-f]").forEach((x) => x.classList.toggle("on", x === c)); feedSearchReset(); renderFeed(); });
+  document.querySelectorAll("#feedFilt [data-s]").forEach((c) => c.onclick = () => { feedS = c.dataset.s; document.querySelectorAll("#feedFilt [data-s]").forEach((x) => x.classList.toggle("on", x === c)); feedSearchReset(); renderFeed(); });
+  $("feedQ").addEventListener("input", feedSearchInput);
+  $("feedQX").onclick = feedSearchClear;
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape") { closeDayPopover(); closeDlg(); $("menu").classList.remove("on"); closeDialog2(); }
     if (ev.key === "Enter" && $("scrim").classList.contains("on") && ev.target.tagName === "INPUT") save();

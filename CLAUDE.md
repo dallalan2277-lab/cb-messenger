@@ -76,7 +76,7 @@ app/paths.py                실행 위치·자료 위치. 개발: 저장소 폴�
 - Claude 구독 상태·로그인은 `claude_cli_provider.claude_status()` / `open_claude_login()` 처럼 **공식 명령 실행만**. `~/.claude` 아래 로그인 파일을 읽는 코드 금지.
 - 분석 결과 형식을 바꾸면 `analyzer.SCHEMA`, `_normalize`, `models.Analysis`, `storage`(칸+마이그레이션), `calendar.html` 을 함께 수정.
 - DB 칸 추가는 `Storage._NEW_COLUMNS` 에 넣어 옛 DB 가 자동으로 업그레이드되게.
-- 메모 꾸미기 코드(`STICKY-EDIT BEGIN … END`, `STICKY-EDIT-CSS BEGIN … END`)는 `calendar.html` 과 `sticky.html` 에 똑같이 들어 있음 → 한쪽을 고치면 다른 쪽도 같이 (테스트가 같은지 확인함). 허용 태그를 바꾸면 `app/sticky_html.py` 와 화면의 `StickyEdit.clean` 을 함께.
+- 메모 꾸미기 코드(`STICKY-EDIT BEGIN … END`, `STICKY-EDIT-CSS BEGIN … END`)는 `calendar.html` 과 `sticky.html` 에 똑같이 들어 있음 → 한쪽을 고치면 다른 쪽도 같이 (테스트가 같은지 확인함). 허용 태그·속성(쪽지 연결 `data-msg` 포함)을 바꾸면 `app/sticky_html.py` 와 화면의 `StickyEdit.clean` 을 함께. 줄 끝 ✉︎ 는 CSS 로만 그림(글 칸에 글자·태그를 넣으면 메모 글로 저장됨).
 - 사용자가 쓰는 파일(.env, data/ 아래 모든 것) 위치는 반드시 `app.paths`(ENV_PATH, DATA_DIR) 로. `Path(__file__)` 기준으로 쓰기 금지 (설치판에서는 프로그램 폴더에 쓰면 안 됨). 다시 띄울 때는 `self_command()`.
 - 함수 안에서만 import 하는 새 패키지·DLL 이 생기면 `packaging/cbm.spec` 의 collect 목록에 추가하고 설치판에서 확인.
 - 테스트는 네트워크·API 키·Windows 없이 돌아가야 함 (StubProvider, FakeProvider, FakeIMAP, httpx.MockTransport 사용). 실제 메시지·메일 내용을 테스트에 넣지 않음 (가상 예시만).

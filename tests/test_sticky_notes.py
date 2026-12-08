@@ -1399,3 +1399,46 @@ def test_screens_send_rich_body_and_use_new_api():
     assert f"STICKY_H_MIN = {storage_mod.STICKY_LIST_H_MIN}, STICKY_H_MAX = {storage_mod.STICKY_LIST_H_MAX}" in cal
     for color in STICKY_COLORS:
         assert f'["{color}", "' in cal and f"{color}: [" in note
+
+
+def test_feed_search_screen_uses_api_and_escapes():
+    """받은 소식 찾기: 진짜 API 를 부르고 미리보기(MockAPI)에도 있으며, 받은 글은 esc 한 뒤에만 강조함"""
+    cal = (HTML_DIR / "calendar.html").read_text(encoding="utf-8")
+    assert "api.feed_search(" in cal and "    feed_search: async" in cal
+    assert 'id="feedQ"' in cal and "보낸 사람·내용으로 찾기" in cal
+    assert "const safe = esc(text);" in cal and "esc(w)" in cal         # 받은 글과 낱말을 모두 글자로 바꾼 뒤 맞춤
+    assert "if (seq !== feedSeq) return;" in cal                         # 늦게 온 옛 응답은 버림
+    assert "<b>굵게</b>" in cal                                          # 미리보기에서 escape 를 눈으로 볼 예시
+
+
+def test_message_link_kept_in_editor_and_drawn_by_css_only():
+    """쪽지 연결(data-msg): 두 화면의 공용 구역이 거르지 않고 남기며, ✉︎ 는 CSS 로만 그림 (글 칸에 글자를 넣지 않음)"""
+    blocks = []
+    for name in ("calendar.html", "sticky.html"):
+        text = (HTML_DIR / name).read_text(encoding="utf-8").replace("\r\n", "\n")
+        js = _between(text, "/* STICKY-EDIT BEGIN", "/* STICKY-EDIT END */")
+        css = _between(text, "/* STICKY-EDIT-CSS BEGIN", "/* STICKY-EDIT-CSS END */")
+        assert 'el.setAttribute("data-msg", msgOf(node))' in js
+        assert "/^[0-9]{1,15}$/" in js and "/[1-9]/" in js                # sticky_html._msg_attr 와 같은 규칙
+        assert js.index('el.setAttribute("data-done", "1")') < js.index('el.setAttribute("data-msg"')   # li 는 data-done 다음
+        assert "splitLink(ed)" in js                                     # Enter 로 연결이 새 줄에 복사되지 않게
+        assert "[data-msg]::after" in css and r'content: "\2709\FE0E"' in css
+        assert "✉" not in js                                             # 공용 코드는 ✉ 글자를 글 칸에 넣지 않음
+        blocks.append((js, css))
+    assert blocks[0] == blocks[1]
+
+
+def test_folded_card_without_move_buttons_is_checked():
+    """접은 카드에는 ▲▼ 단추가 없음 → 개수·단추를 맞출 때 없는 단추를 건드리지 않아야 함 (null 확인)"""
+    cal = (HTML_DIR / "calendar.html").read_text(encoding="utf-8")
+    assert "if (up) up.disabled = i === 0;" in cal and "if (down) down.disabled = i === cards.length - 1;" in cal
+
+
+def test_message_link_buttons_in_calendar():
+    cal = (HTML_DIR / "calendar.html").read_text(encoding="utf-8")
+    assert 'data-k="link"' in cal and "✉︎ 연결" in cal
+    assert "메모에 담기" in cal and "api.note_create({ title, body_html })" in cal
+    assert "연결 끊기" in cal and "원문이 지워졌어요" in cal
+    assert "data-msg=\"${mid}\">${esc(" in cal                          # 담는 글은 esc
+    assert '[data-k="link"]\')) StickyEdit.hold(ev)' in cal                # 단추를 눌러도 커서가 안 풀림
+    assert 'data-msg="999"' in cal and 'data-msg="11"' in cal            # 미리보기: 원문 있는 연결 · 없는 연결

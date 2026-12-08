@@ -64,6 +64,9 @@
   .se-rich ul[data-chk] > li::before { content: "☐"; position: absolute; left: 3px; top: 0; font-size: 1.1em; cursor: pointer; }
   .se-rich ul[data-chk] > li[data-done]::before { content: "☑"; }
   .se-rich ul[data-chk] > li[data-done] { text-decoration: line-through; color: #5f6368; }
+  /* 쪽지를 연결한 줄: 줄 끝에 ✉︎ 를 CSS 로만 그림 (글 칸에 글자를 넣으면 메모 글에 저장돼 버림) */
+  .se-rich [data-msg] { position: relative; padding-right: 22px; }
+  .se-rich [data-msg]::after { content: "\2709\FE0E"; position: absolute; right: 3px; top: 0; color: #1a5fb4; font-size: 0.95em; font-style: normal; font-weight: 400; }
   .se-tool { flex: none; height: 26px; min-width: 24px; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: #202124; font: inherit; font-size: 13px; line-height: 1; cursor: pointer; }
   .se-tool:hover { background: rgba(0,0,0,0.12); }
   .se-bold { font-weight: 800; }
@@ -115,10 +118,12 @@ const StickyEdit = (() => {
     ["strikeThrough", "취소선", "ab"], ["list", "글머리 목록", "☰"], ["check", "체크 칸", "☑"]];
   const toolbarHtml = () => TOOLS.map(([kind, name, label]) =>
     `<button class="se-tool se-${kind}" type="button" data-tool="${kind}" aria-label="${name}" title="${name}">${label}</button>`).join("");
-  // 화면에 넣기 전에 거름: 정해 둔 태그만 새로 만들어 남기고 속성은 체크 표시 둘뿐 (서버의 app/sticky_html.py 와 같은 규칙).
+  // 화면에 넣기 전에 거름: 정해 둔 태그만 새로 만들어 남기고 속성은 체크 표시 둘과 쪽지 연결(data-msg)뿐 (서버의 app/sticky_html.py 와 같은 규칙).
   // 서버가 이미 거른 글이라 보통은 그대로지만, 아직 서버를 안 거친 글(방금 친 것)을 다시 그릴 때도 같은 규칙을 지키게 함
   const KEEP = { B: "b", STRONG: "b", I: "i", EM: "i", U: "u", INS: "u", S: "s", STRIKE: "s", DEL: "s", DIV: "div", P: "div", BR: "br", UL: "ul", OL: "ul", LI: "li" };
   const DROP = ["SCRIPT", "STYLE", "HEAD", "TITLE", "IFRAME", "OBJECT", "TEMPLATE", "NOSCRIPT", "TEXTAREA", "SELECT", "SVG", "MATH", "NOFRAMES", "AUDIO", "VIDEO", "CANVAS"];
+  // 줄(div·li)의 쪽지 연결 번호: 숫자 1~15자리이고 0 이 아니면 앞의 0 을 떼고 남김, 아니면 표시만 버림 (sticky_html._msg_attr 와 같음)
+  const msgOf = (node) => { const v = node.getAttribute("data-msg"); return v !== null && /^[0-9]{1,15}$/.test(v) && /[1-9]/.test(v) ? String(Number(v)) : ""; };
   function clean(html) {
     const text = String(html || ""); if (!text) return "";
     const doc = new DOMParser().parseFromString(text, "text/html");   // 따로 떨어진 문서라 여기서는 아무것도 실행되지 않음
@@ -131,6 +136,7 @@ const StickyEdit = (() => {
       const el = document.createElement(tag);
       if (tag === "ul" && node.hasAttribute("data-chk")) el.setAttribute("data-chk", "1");
       if (tag === "li" && node.hasAttribute("data-done")) el.setAttribute("data-done", "1");
+      if ((tag === "div" || tag === "li") && msgOf(node)) el.setAttribute("data-msg", msgOf(node));   // li 는 data-done 다음 차례
       to.appendChild(el); if (tag !== "br") copy(node, el);
     });
     copy(doc.body, out);
@@ -157,8 +163,119 @@ const StickyEdit = (() => {
   document.addEventListener("compositionstart", (ev) => { composing = !!(ev.target && ev.target.closest && ev.target.closest(".se-rich")); });
   document.addEventListener("compositionend", () => { composing = false; });
   const hold = (ev) => { if (!composing) ev.preventDefault(); };   // 단추의 mousedown: 고른 글이 풀리지 않게
+  const isBlock = (n) => n && n.nodeType === 1 && ["DIV", "P", "UL", "OL", "LI"].includes(n.nodeName);
+  const hasNl = (n) => n && n.nodeType === 3 && n.nodeValue.includes("\n");
+  // 커서가 있는 줄 (가장 가까운 div·li). wrap 이면 글 칸 바로 아래 맨 글자 줄(블록 없는 첫 줄 등)을 div 로 감싸서 돌려줌 (보이는 글은 그대로)
+  function lineAt(ed, wrap) {
+    const node = caretNode(ed); if (!node) return null;
+    for (let el = node; el && el !== ed; el = el.parentNode) if (el.nodeName === "DIV" || el.nodeName === "LI") return el;
+    if (!wrap) return null;
+    const sel = window.getSelection();
+    let top = node, at = null;                       // at: 감싼 뒤 커서를 되돌릴 자리 [글 조각, 위치]
+    if (top === ed) {                                // 커서가 줄 사이에 걸려 있음: 바로 앞의 글 (앞이 줄바꿈 br·블록·없음이면 뒤의 것)
+      const prev = ed.childNodes[sel.anchorOffset - 1], next = ed.childNodes[sel.anchorOffset];
+      top = prev && prev.nodeName !== "BR" && !isBlock(prev) ? prev : next;
+      if (!top || isBlock(top)) return top && top.nodeName === "DIV" ? top : null;
+      if (top.nodeType === 3) at = [top, top === prev ? top.nodeValue.length : 0];   // 글 조각이면 아래 줄바꿈 글자 나누기도 탐
+    } else {
+      if (top.nodeType === 3) at = [top, sel.anchorOffset];
+      while (top.parentNode !== ed) top = top.parentNode;
+      if (isBlock(top)) return null;
+    }
+    let cutL = false, cutR = top.nodeName === "BR";  // 그쪽 줄 경계를 여기서 잘랐음 (이웃 글을 더 끌어오지 않음). br 하나뿐인 빈 줄은 거기서 끝
+    if (hasNl(top) && at && at[0] === top) {         // 줄바꿈 글자가 든 글 조각: 커서가 있는 한 줄만 떼어 냄 (줄바꿈 글자는 div 가 대신함)
+      const text = top.nodeValue; const s = at[1] > 0 ? text.lastIndexOf("\n", at[1] - 1) + 1 : 0; const e = text.indexOf("\n", at[1]);
+      if (e >= 0) { const rest = top.splitText(e); rest.nodeValue = rest.nodeValue.slice(1); cutR = true; }
+      if (s > 0) { const mid = top.splitText(s); top.nodeValue = top.nodeValue.slice(0, -1); top = mid; at = [mid, at[1] - s]; cutL = true; }
+    }
+    let first = top, last = top;
+    for (let p = cutL ? null : first.previousSibling; p && !isBlock(p) && p.nodeName !== "BR"; p = first.previousSibling) {
+      if (hasNl(p)) { const tail = p.splitText(p.nodeValue.lastIndexOf("\n") + 1); p.nodeValue = p.nodeValue.slice(0, -1); first = tail; break; }
+      first = p;
+    }
+    for (let n = cutR ? null : last.nextSibling; n && !isBlock(n); n = last.nextSibling) {
+      if (hasNl(n)) { const rest = n.splitText(n.nodeValue.indexOf("\n")); rest.nodeValue = rest.nodeValue.slice(1); last = n; break; }
+      last = n; if (n.nodeName === "BR") break;     // 줄 끝의 줄바꿈(br)까지 이 줄
+    }
+    const div = document.createElement("div"); ed.insertBefore(div, first);
+    for (let n = first, stop = false; n && !stop; ) { const next = n.nextSibling; stop = n === last; div.appendChild(n); n = next; }
+    if (!div.textContent && !div.querySelector("br")) div.appendChild(document.createElement("br"));
+    if (at && div.contains(at[0])) sel.collapse(at[0], Math.min(at[1], at[0].nodeValue.length));
+    else { const range = document.createRange(); range.selectNodeContents(div); range.collapse(false); sel.removeAllRanges(); sel.addRange(range); }
+    return div;
+  }
+  // 고른 범위에 걸친 줄 (가장 안쪽 div·li, 글 차례대로)
+  const pickedLines = (ed, r) => (r ? [...ed.querySelectorAll("div, li")].filter((el) => !el.querySelector("div, li") && r.intersectsNode(el)) : []);
+  // 고른 범위에 걸친 맨 글자 줄(글 칸 바로 아래, br·블록 사이)을 div 로 감쌈. 고른 범위는 되돌려 둠
+  function wrapBare(ed, r) {
+    const keep = [r.startContainer, r.startOffset, r.endContainer, r.endOffset];
+    const runs = []; let run = [];
+    [...ed.childNodes].forEach((n) => {
+      if (isBlock(n)) { if (run.length) runs.push(run); run = []; return; }
+      run.push(n); if (n.nodeName === "BR") { runs.push(run); run = []; }
+    });
+    if (run.length) runs.push(run);
+    runs.filter((nodes) => nodes.some((n) => r.intersectsNode(n))).forEach((nodes) => {   // br 하나뿐인 빈 줄도 한 줄로 셈
+      const div = document.createElement("div"); ed.insertBefore(div, nodes[0]); nodes.forEach((n) => div.appendChild(n));
+    });
+    if (keep[0] !== ed && keep[2] !== ed && ed.contains(keep[0]) && ed.contains(keep[2])) {
+      try { window.getSelection().setBaseAndExtent(...keep); } catch (_) { /* 무시 */ }
+    }
+  }
+  // 목록 만들기·풀기(브라우저 명령)는 줄을 새로 만들면서 줄의 속성을 버릴 수 있음 → 명령 전에 고른 줄들의 (글, 연결)을 차례대로 적어 두었다가
+  // 명령 뒤 같은 차례의 줄에 되돌림 (줄 수가 달라지면 차례를 지키며 글이 같은 줄을 찾음 — 앞쪽의 연결 안 된 같은 글 줄에 잘못 붙지 않게)
+  // 목록을 만들면 브라우저가 줄(div) 안에 목록을 넣어 두기도 함 → 연결은 목록 항목에만 두고 바깥 줄에서는 뗌 (봉투 표시가 둘 보이거나 풀 때 여러 줄이 한 연결로 뭉치지 않게)
+  function tidyLinks(ed) {
+    ed.querySelectorAll("div[data-msg]").forEach((line) => {
+      const list = line.querySelector("ul"); if (!list) return;
+      const first = list.querySelector("li");
+      if (first && !list.querySelector("li[data-msg]")) first.setAttribute("data-msg", line.getAttribute("data-msg"));
+      line.removeAttribute("data-msg");
+    });
+  }
+  function keepLinks(ed, run) { try { keepLinks0(ed, run); } finally { tidyLinks(ed); } }
+  function keepLinks0(ed, run) {
+    const sel = window.getSelection(); const range = () => (sel && sel.rangeCount ? sel.getRangeAt(0) : null);
+    const before = pickedLines(ed, range()).map((el) => [el.textContent, el.getAttribute("data-msg") || ""]);
+    run();
+    if (!before.some((b) => b[1])) return;
+    let r = range(); if (!r) return;
+    let after = pickedLines(ed, r);
+    if (after.length < before.length) { wrapBare(ed, r); r = range(); after = r ? pickedLines(ed, r) : []; }   // 목록을 풀어 맨 글자+br 이 됨
+    const put = (el, msg) => { if (msg && el.getAttribute("data-msg") !== msg) el.setAttribute("data-msg", msg); };
+    if (after.length === before.length) { before.forEach((b, i) => put(after[i], b[1])); return; }
+    let from = 0;
+    before.forEach(([text, msg]) => {
+      const j = after.findIndex((el, k) => k >= from && el.textContent === text);
+      if (j >= 0) { put(after[j], msg); from = j + 1; }
+    });
+  }
+  // Enter 직전에 글 칸에 있던 연결된 줄들 (Enter 뒤에 어느 줄이 새로 생겼는지 가리려고)
+  const linkedBefore = new WeakMap();
+  document.addEventListener("beforeinput", (ev) => {
+    if (ev.inputType !== "insertParagraph") return;
+    const ed = ev.target && ev.target.closest ? ev.target.closest(".se-rich") : null;
+    if (ed) linkedBefore.set(ed, new Set(ed.querySelectorAll("[data-msg]")));
+  });
+  // 연결된 줄에서 Enter: 새 줄에 연결이 따라가지 않게. 새로 생긴 줄이 낀 이웃 쌍이 같은 연결이면 글이 있는 줄(둘 다 있으면 앞 줄)에만 남김.
+  // 원래부터 같은 연결로 붙어 있던 두 줄([메모에 담기])은 건드리지 않음
+  function splitLink(ed) {
+    const old = linkedBefore.get(ed); linkedBefore.delete(ed);
+    const line = lineAt(ed, false); const msg = line && line.getAttribute("data-msg"); if (!msg) return;
+    const same = (el) => !!el && el.getAttribute("data-msg") === msg;
+    const fresh = (a, b) => !old || !old.has(a) || !old.has(b);     // 적어 둔 것이 없으면(옛 브라우저) 예전처럼
+    const prev = line.previousElementSibling, next = line.nextElementSibling;
+    const pair = same(prev) && fresh(prev, line) ? [prev, line] : same(next) && fresh(line, next) ? [line, next] : null;
+    if (!pair) return;
+    const full = (el) => el.textContent.replace(/[\s\u200b]/g, "") !== "";
+    (full(pair[0]) || !full(pair[1]) ? pair[1] : pair[0]).removeAttribute("data-msg");
+  }
   function exec(ed, kind) {          // 단추를 눌렀을 때
     focusEnd(ed);
+    if (kind === "list" || kind === "check") { keepLinks(ed, () => execList(ed, kind)); return; }
+    if (TOOLS.some((t) => t[0] === kind)) document.execCommand(kind);
+  }
+  function execList(ed, kind) {
     let list = listAt(ed);
     if (kind === "list") {
       if (list && list.hasAttribute("data-chk")) {             // 체크 칸 → 그냥 목록
@@ -171,12 +288,13 @@ const StickyEdit = (() => {
         if (!list) { document.execCommand("insertUnorderedList"); list = listAt(ed); }
         if (list) list.setAttribute("data-chk", "1");
       }
-    } else if (TOOLS.some((t) => t[0] === kind)) document.execCommand(kind);
+    }
   }
   function onInput(ed, ev) {         // 글을 친 뒤 (저장하기 전에 부름)
     const type = ev ? ev.inputType : "";
     if (type === "insertParagraph") {                          // 끝낸 줄에서 Enter: 새 줄은 안 끝낸 것으로
       const li = up(caretNode(ed), ed, "LI"); if (li) li.removeAttribute("data-done");
+      splitLink(ed);                                           // 연결된 줄에서 Enter: 연결은 한 줄에만
     }
     if (type === "insertFromDrop" || type === "insertFromPaste") {   // 브라우저가 직접 넣은 것(메모 안에서 끌어 옮기기)은 바로 거름
       const html = clean(ed.innerHTML); if (html !== ed.innerHTML) ed.innerHTML = html;
@@ -214,14 +332,14 @@ const StickyEdit = (() => {
     } else focusEnd(ed);
     insertPlain(ev, ev.dataTransfer);
   }
-  return { toolbarHtml, clean, hold, exec, onInput, onClick, onPaste, onDrop };
+  return { toolbarHtml, clean, hold, exec, onInput, onClick, onPaste, onDrop, lineAt };
 })();
 /* STICKY-EDIT END */
 
 // 브라우저 미리보기용 (pywebview 가 없을 때). 실제 저장은 하지 않음
 function MockAPI() {
   let n = { id: 1, title: "12월 할 일", body: "[x] 세특 마무리\n[ ] 기말고사 성적 확인\n[ ] 방학 안내문 보내기",
-    body_html: '<ul data-chk="1"><li data-done="1">세특 마무리</li><li>기말고사 <b>성적 확인</b></li><li>방학 안내문 보내기</li></ul>',
+    body_html: '<ul data-chk="1"><li data-done="1">세특 마무리</li><li>기말고사 <b>성적 확인</b></li><li data-msg="11">방학 안내문 보내기</li></ul>',   // 끝 줄: 쪽지 연결(✉︎) 예시
     color: "yellow", pinned: true, x: null, y: null, w: null, h: null, created_at: "", updated_at: "" };
   const ok = () => ({ ok: true, error: "", note: { ...n } });
   return {
