@@ -821,11 +821,14 @@ def run(settings, with_watch: bool = False):
         import webview
     except ImportError as e:
         raise SystemExit("pywebview 가 없습니다. 1_설치하기.bat 을 다시 실행하세요.") from e
+    from .. import sticky_examples
     from ..storage import Storage
 
     Win32.dpi_aware()
     data_dir = Path(settings.db_path).parent
-    api = CalendarAPI(Storage(settings.db_path), data_dir / "calendar_prefs.json")
+    storage = Storage(settings.db_path)
+    sticky_examples.seed(storage)   # 메모를 한 번도 쓴 적 없는 PC 면 예시 메모를 한 번 넣음 (화면이 뜨기 전에)
+    api = CalendarAPI(storage, data_dir / "calendar_prefs.json")
     host = Host(api)
     api._host = host
 

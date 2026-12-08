@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import sqlite3
@@ -11,6 +12,7 @@ from pathlib import Path
 from .models import Analysis, Event, Message
 from .event_match import (best_matches, cancel_positions, classify, dates_in_text, has_any, moved_dates, title_key,
                           CHANGE_WORDS, CANCEL_WORDS, _compact, _text)
+from . import sticky_html
 
 log = logging.getLogger(__name__)
 
@@ -18,6 +20,7 @@ log = logging.getLogger(__name__)
 STICKY_COLORS = ("yellow", "green", "pink", "purple", "blue", "gray")
 STICKY_TITLE_MAX = 200
 STICKY_BODY_MAX = 20000
+STICKY_LIST_H_MIN, STICKY_LIST_H_MAX = 40, 600      # 메모 탭에서 메모 하나의 글 칸 높이 (px)
 
 
 def _sticky_now() -> str:
@@ -108,7 +111,11 @@ CREATE TABLE IF NOT EXISTS sticky_notes (
     x INTEGER, y INTEGER, w INTEGER, h INTEGER,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    deleted_at TEXT
+    deleted_at TEXT,
+    body_html TEXT,                    -- 꾸민 글 (굵게·취소선·체크 칸). 없으면 body 로 만들어 씀
+    sort_order INTEGER,                -- 메모 탭 순서 (작을수록 위). 없으면 0 으로 봄
+    list_h INTEGER,                    -- 메모 탭에서 글 칸 높이(px). 없으면 내용에 맞춤
+    folded INTEGER NOT NULL DEFAULT 0  -- 메모 탭에서 접어 둠 (제목만 보임)
 );
 
 CREATE TABLE IF NOT EXISTS mail_cursor (
@@ -240,6 +247,9 @@ class Storage:
                             ("memo_id", "INTEGER REFERENCES memos(id) ON DELETE SET NULL"),
                             ("dup_of", "INTEGER REFERENCES calendar_events(id) ON DELETE SET NULL"),
                             ("dup_kind", "TEXT DEFAULT ''")],
+        # 0.11.0 시험판 1 에서 만든 표에는 없던 칸
+        "sticky_notes": [("body_html", "TEXT"), ("sort_order", "INTEGER"), ("list_h", "INTEGER"),
+                         ("folded", "INTEGER NOT NULL DEFAULT 0")],
     }
 
     def _migrate(self):
@@ -253,6 +263,7 @@ class Storage:
                         # 다른 프로그램이 같은 순간 먼저 칸을 추가한 경우 (첫 업그레이드 때 둘이 동시에 켜짐)
                         if "duplicate column" not in str(e).lower():
                             raise
+        self._seed_sticky_order()
         # 처음 원문(message_id·memo_id)을 원문 연결 표에도 채움. 매번 실행해서
         # 0.9.0 으로 되돌렸던 동안 생긴 일정도 다시 시험판을 열 때 채워짐 (이미 있으면 그대로)
         for kind, col in (("message", "message_id"), ("memo", "memo_id")):
@@ -260,6 +271,18 @@ class Storage:
                 "INSERT OR IGNORE INTO event_sources(event_id, kind, ref_id, relation) "
                 f"SELECT id, '{kind}', {col}, 'origin' FROM calendar_events WHERE {col} IS NOT NULL")
         self.conn.commit()
+
+    def _seed_sticky_order(self) -> None:
+        """순서를 적은 적 없는 메모(시험판 1 에서 쓰던 것, 그 버전으로 되돌려 쓰는 동안 만든 것)에 순서를 적음:
+        예전에 보이던 차례(최근에 고친 것이 위) 그대로, 이미 순서가 있는 메모들보다 위에. 매번 실행(없으면 아무 일도 안 함)."""
+        rows = self.conn.execute(
+            "SELECT id FROM sticky_notes WHERE sort_order IS NULL ORDER BY updated_at DESC, id DESC").fetchall()
+        if not rows:
+            return
+        top = self.conn.execute("SELECT MIN(sort_order) FROM sticky_notes WHERE sort_order IS NOT NULL").fetchone()[0]
+        first = (top if top is not None else 1) - len(rows)
+        self.conn.executemany("UPDATE sticky_notes SET sort_order=? WHERE id=? AND sort_order IS NULL",
+                              [(first + i, row["id"]) for i, row in enumerate(rows)])
 
     def close(self):
         self.conn.close()
@@ -726,12 +749,21 @@ class Storage:
         return self._memo_row(row)
 
     # ---- 스티커 메모 ----
-    STICKY_KEYS = ("id", "title", "body", "color", "pinned", "x", "y", "w", "h", "created_at", "updated_at")
+    STICKY_KEYS = ("id", "title", "body", "body_html", "color", "pinned", "x", "y", "w", "h",
+                   "sort_order", "list_h", "folded", "created_at", "updated_at")
 
     @classmethod
     def _sticky_row(cls, row) -> dict:
         out = {key: row[key] for key in cls.STICKY_KEYS}
         out["pinned"] = bool(out["pinned"])
+        out["folded"] = bool(out["folded"])
+        out["sort_order"] = int(out["sort_order"] or 0)
+        # 꾸민 글은 읽을 때도 한 번 더 걸러서 내보냄. 글자만 고치는 옛 버전(시험판 1)이 body 만 바꿔 놓았으면
+        # 꾸민 글이 낡은 것이므로 body 로 다시 만듦.
+        html = sticky_html.sanitize(out["body_html"]) if out["body_html"] else ""
+        if not html or sticky_html.to_text(html) != out["body"]:
+            html = sticky_html.plain_to_html(out["body"])
+        out["body_html"] = html
         return out
 
     @staticmethod
@@ -743,15 +775,53 @@ class Storage:
         except (TypeError, ValueError):
             return 0
 
-    def add_sticky_note(self, title: str = "", body: str = "", color: str = "yellow", pinned: bool = False) -> dict:
+    def add_sticky_note(self, title: str = "", body: str = "", color: str = "yellow", pinned: bool = False,
+                        body_html: str | None = None) -> dict:
+        """새 메모는 메모 탭 맨 위에 놓음. body_html(꾸민 글)을 주면 body 는 거기서 뽑음."""
         now = _sticky_now()
         color = color if color in STICKY_COLORS else "yellow"
+        html = sticky_html.sanitize(body_html, STICKY_BODY_MAX) if isinstance(body_html, str) else None
+        text = sticky_html.to_text(html) if html is not None else str(body or "")[:STICKY_BODY_MAX]
         with self.conn:
+            # 지운 메모까지 넣어 가장 작은 값을 찾음: 지운 메모를 나중에 되살려도 이 새 메모보다 위로 올라가지 않게
+            top = self.conn.execute("SELECT MIN(COALESCE(sort_order, 0)) FROM sticky_notes").fetchone()[0]
             cur = self.conn.execute(
-                "INSERT INTO sticky_notes (title, body, color, pinned, created_at, updated_at) VALUES (?,?,?,?,?,?)",
-                (str(title or "")[:STICKY_TITLE_MAX], str(body or "")[:STICKY_BODY_MAX], color,
-                 1 if pinned else 0, now, now))
+                "INSERT INTO sticky_notes (title, body, body_html, color, pinned, sort_order, created_at, updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?)",
+                (str(title or "")[:STICKY_TITLE_MAX], text, html or None, color,
+                 1 if pinned else 0, (top if top is not None else 1) - 1, now, now))
         return self.get_sticky_note(cur.lastrowid)
+
+    def seed_sticky_examples(self, examples) -> int:
+        """메모를 한 번도 만든 적 없는 DB 에만 예시 메모를 넣음 (examples 의 차례가 위에서부터). 넣은 개수를 돌려줌.
+        '만든 적 있음'은 SQLite 가 번호를 매기며 남기는 기록(sqlite_sequence)으로 봄: 메모를 다 지워도,
+        지운 메모가 며칠 뒤 정리돼도 남으므로 예시가 다시 생기지 않음. 바탕화면에 붙이지 않은 메모로만 넣음."""
+        now = _sticky_now()
+        rows = []
+        for example in examples if isinstance(examples, (list, tuple)) else ():
+            if not isinstance(example, dict):
+                continue
+            html = sticky_html.sanitize(example.get("body_html"), STICKY_BODY_MAX)
+            color = example.get("color")
+            rows.append((str(example.get("title") or "")[:STICKY_TITLE_MAX], sticky_html.to_text(html), html or None,
+                         color if color in STICKY_COLORS else "yellow", len(rows) + 1, now, now))
+        if not rows:
+            return 0
+        # 확인과 넣기를 한 묶음으로: 두 프로그램이 같은 순간 처음 켜져도 한쪽만 넣음
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            used = self.conn.execute(
+                "SELECT (SELECT COUNT(*) FROM sqlite_sequence WHERE name='sticky_notes') "
+                "+ (SELECT COUNT(*) FROM sticky_notes)").fetchone()[0]
+            if not used:
+                self.conn.executemany(
+                    "INSERT INTO sticky_notes (title, body, body_html, color, pinned, sort_order, created_at, updated_at) "
+                    "VALUES (?,?,?,?,0,?,?,?)", rows)
+            self.conn.commit()
+        except BaseException:
+            self.conn.rollback()
+            raise
+        return 0 if used else len(rows)
 
     def get_sticky_note(self, note_id: int, include_deleted: bool = False) -> dict | None:
         row = self.conn.execute(
@@ -760,35 +830,73 @@ class Storage:
         return self._sticky_row(row) if row else None
 
     def list_sticky_notes(self) -> list[dict]:
+        """메모 탭 순서대로 (사용자가 옮긴 순서. 고쳐도 자리는 안 바뀜). 순서를 정한 적 없는 메모끼리는 새 것이 위."""
         rows = self.conn.execute(
-            "SELECT * FROM sticky_notes WHERE deleted_at IS NULL ORDER BY updated_at DESC, id DESC").fetchall()
+            "SELECT * FROM sticky_notes WHERE deleted_at IS NULL "
+            "ORDER BY COALESCE(sort_order, 0), id DESC").fetchall()
         return [self._sticky_row(row) for row in rows]
 
+    def reorder_sticky_notes(self, ids) -> bool:
+        """메모 탭 순서를 ids 차례로 적음. 없는 번호·지운 메모는 건너뜀.
+        ids 에 빠진 메모(화면이 아직 모르는 새 메모 등)는 지금 차례 그대로 맨 위에 둠. 전체를 1, 2, 3 … 으로 다시 매김.
+        지운 메모는 지금 있는 칸(몇 번째)을 그대로 지킴 → 나중에 되살리면 그 근처로 돌아오고 번호가 겹치지 않음."""
+        with self.conn:
+            rows = self.conn.execute(
+                "SELECT id, deleted_at FROM sticky_notes ORDER BY COALESCE(sort_order, 0), id DESC").fetchall()
+            current = [row["id"] for row in rows if row["deleted_at"] is None]
+            alive, seen, order = set(current), set(), []
+            for note_id in ids if isinstance(ids, (list, tuple)) else ():
+                nid = self._sticky_id(note_id)
+                if nid in alive and nid not in seen:
+                    seen.add(nid)
+                    order.append(nid)
+            if not order:
+                return False
+            shown = iter([nid for nid in current if nid not in seen] + order)
+            self.conn.executemany(
+                "UPDATE sticky_notes SET sort_order=? WHERE id=?",
+                [(position, next(shown) if row["deleted_at"] is None else row["id"])
+                 for position, row in enumerate(rows, start=1)])
+        return True
+
     def update_sticky_note(self, note_id: int, **fields) -> dict | None:
-        """title·body·color·pinned 만 고침. 고친 시각은 글·색이 실제로 바뀔 때만 바꿈
-        (붙이기·떼기만으로 목록 순서가 흔들리지 않게)."""
+        """title·body·body_html·color·pinned·list_h·folded 만 고침. 고친 시각은 글·색이 실제로 바뀔 때만 바꿈
+        (붙이기·떼기·접기·높이 조절만으로는 그대로). body_html(꾸민 글)을 주면 걸러서 저장하고 body 는 거기서 뽑음.
+        body(글자만)만 주면 꾸민 글은 비움."""
         old = self.get_sticky_note(note_id)
         if not old:
             return None
         changes = {}
         if fields.get("title") is not None:
             changes["title"] = str(fields["title"])[:STICKY_TITLE_MAX]
-        if fields.get("body") is not None:
+        if isinstance(fields.get("body_html"), str):
+            html = sticky_html.sanitize(fields["body_html"], STICKY_BODY_MAX)
+            changes["body_html"] = html
+            changes["body"] = sticky_html.to_text(html)
+        elif fields.get("body") is not None:
             changes["body"] = str(fields["body"])[:STICKY_BODY_MAX]
         if fields.get("color") in STICKY_COLORS:
             changes["color"] = fields["color"]
         if fields.get("pinned") is not None:
-            changes["pinned"] = 1 if fields["pinned"] else 0
-        changes = {key: value for key, value in changes.items()
-                   if value != (int(old[key]) if key == "pinned" else old[key])}
+            changes["pinned"] = bool(fields["pinned"])
+        if fields.get("folded") is not None:
+            changes["folded"] = bool(fields["folded"])
+        height = fields.get("list_h")
+        if isinstance(height, (int, float)) and not isinstance(height, bool) and math.isfinite(height):
+            changes["list_h"] = max(STICKY_LIST_H_MIN, min(STICKY_LIST_H_MAX, int(height)))
+        changes = {key: value for key, value in changes.items() if value != old[key]}
         if not changes:
             return old
-        if changes.keys() & {"title", "body", "color"}:
+        if "body" in changes and "body_html" not in changes:
+            changes["body_html"] = None            # 글자만 고침 → 낡은 꾸민 글을 지움
+        if changes.keys() & {"title", "body", "body_html", "color"}:
             changes["updated_at"] = _sticky_now()
+        values = [int(value) if isinstance(value, bool) else (value or None if key == "body_html" else value)
+                  for key, value in changes.items()]
         with self.conn:
             self.conn.execute(
                 f"UPDATE sticky_notes SET {', '.join(key + '=?' for key in changes)} WHERE id=?",
-                (*changes.values(), old["id"]))
+                (*values, old["id"]))
         return self.get_sticky_note(old["id"])
 
     def set_sticky_note_geometry(self, note_id: int, x: int, y: int, w: int, h: int) -> bool:

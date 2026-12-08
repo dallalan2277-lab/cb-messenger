@@ -503,7 +503,8 @@ class CalendarAPI:
         return {"ok": True, "spec": spec, "restarted": bool(r.get("ok"))}
 
     # ---------- 스티커 메모 ----------
-    # 화면(캘린더)이 부르는 것은 notes_list · note_create · note_update · note_delete · note_restore 뿐.
+    # 화면(캘린더)이 부르는 것은 notes_list · notes_reorder · note_create · note_update · note_delete · note_restore 뿐.
+    # 꾸민 글(body_html)은 저장소가 안전한 꼴로 걸러서 저장함 (app/sticky_html.py). 화면은 돌려받은 것만 그림.
     # 바탕화면 메모 창(sticky_windows)은 _note_* 를 source="note:<번호>" 로 부름.
     # host 에 알릴 때는 잠금을 쥐지 않음 (창 작업을 기다리다 서로 멈추지 않게) — host 쪽도 바로 돌아옴.
     _NOTE_NOT_FOUND = "메모를 찾지 못했어요."
@@ -511,6 +512,14 @@ class CalendarAPI:
     def notes_list(self) -> dict:
         with self._lock:
             return {"ok": True, "notes": self._storage.list_sticky_notes()}
+
+    def notes_reorder(self, ids: list) -> dict:
+        """메모 탭 순서 바꾸기. ids = 위에서부터의 메모 번호. 바탕화면 창과는 상관없어 알리지 않음."""
+        ids = [i for i in ids if isinstance(i, int) and not isinstance(i, bool)][:2000] if isinstance(ids, list) else []
+        with self._lock:
+            ok = self._storage.reorder_sticky_notes(ids)
+            return {"ok": bool(ok), "error": "" if ok else "순서를 바꾸지 못했어요.",
+                    "notes": self._storage.list_sticky_notes()}
 
     def note_create(self, data: dict | None = None) -> dict:
         return self._note_create(data, "calendar")
@@ -548,7 +557,8 @@ class CalendarAPI:
             note = self._storage.add_sticky_note(
                 title=str(data.get("title") or ""), body=str(data.get("body") or ""),
                 color=data.get("color") if isinstance(data.get("color"), str) else "yellow",
-                pinned=bool(data.get("pinned")))
+                pinned=bool(data.get("pinned")),
+                body_html=data.get("body_html") if isinstance(data.get("body_html"), str) else None)
             if geometry:   # 바탕화면 메모 창의 '+': 그 창에서 조금 비킨 자리를 미리 적어 둠
                 self._storage.set_sticky_note_geometry(note["id"], *geometry)
                 note = self._storage.get_sticky_note(note["id"])
@@ -558,17 +568,25 @@ class CalendarAPI:
     def _note_update(self, note_id, changes, source: str) -> dict:
         changes = changes if isinstance(changes, dict) else {}
         fields = {}
-        for key in ("title", "body", "color"):
+        for key in ("title", "body", "body_html", "color"):
             if isinstance(changes.get(key), str):
                 fields[key] = changes[key]
         if isinstance(changes.get("pinned"), (bool, int)):
             fields["pinned"] = bool(changes["pinned"])
+        # 메모 탭에서만 쓰는 모양 (접기·글 칸 높이): 글이 아니므로 고친 시각도 그대로
+        layout = {}
+        if isinstance(changes.get("folded"), bool):
+            layout["folded"] = changes["folded"]
+        height = changes.get("list_h")
+        if isinstance(height, (int, float)) and not isinstance(height, bool) and math.isfinite(height):
+            layout["list_h"] = int(height)
         with self._lock:
             old = self._storage.get_sticky_note(note_id)
-            note = self._storage.update_sticky_note(note_id, **fields) if old else None
+            note = self._storage.update_sticky_note(note_id, **fields, **layout) if old else None
         if not note:
             return self._note_fail()
-        self._note_notify(note["id"], source, old["pinned"] != note["pinned"])
+        if fields or not layout:   # 모양만 바꾼 것은 바탕화면 창에 알릴 일이 아님
+            self._note_notify(note["id"], source, old["pinned"] != note["pinned"])
         return {"ok": True, "error": "", "note": note}
 
     def _note_delete(self, note_id, source: str) -> dict:

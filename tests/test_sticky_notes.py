@@ -20,7 +20,9 @@ from app.storage import STICKY_BODY_MAX, STICKY_COLORS, STICKY_TITLE_MAX, Storag
 AREA = (0, 0, 1920, 1040)
 CAL_HWND = 1234
 NOT_FOUND = {"ok": False, "error": "메모를 찾지 못했어요.", "note": None}
-NOTE_KEYS = {"id", "title", "body", "color", "pinned", "x", "y", "w", "h", "created_at", "updated_at"}
+NOTE_KEYS = {"id", "title", "body", "body_html", "color", "pinned", "x", "y", "w", "h",
+             "sort_order", "list_h", "folded", "created_at", "updated_at"}
+HTML_DIR = Path(__file__).resolve().parent.parent / "app" / "desktop_calendar"
 
 
 @pytest.fixture
@@ -53,12 +55,14 @@ def test_add_get_list_update(store):
     assert (a["x"], a["y"], a["w"], a["h"]) == (None, None, None, None)
     assert a["created_at"] == a["updated_at"]
     assert store.get_sticky_note(a["id"]) == a
-    assert [n["id"] for n in store.list_sticky_notes()] == [b["id"], a["id"]]      # 최근에 고친 것이 위
+    assert (a["body_html"], a["list_h"], a["folded"]) == ("<div>방학 안내문 보내기</div>", None, False)
+    assert [n["id"] for n in store.list_sticky_notes()] == [b["id"], a["id"]]      # 새 메모가 위
 
     changed = store.update_sticky_note(a["id"], body="방학 안내문 보내기 (완료)")
     assert changed["body"] == "방학 안내문 보내기 (완료)" and changed["title"] == "12월 할 일"
+    assert changed["body_html"] == "<div>방학 안내문 보내기 (완료)</div>"
     assert changed["updated_at"] > a["updated_at"] and changed["created_at"] == a["created_at"]
-    assert [n["id"] for n in store.list_sticky_notes()] == [a["id"], b["id"]]
+    assert [n["id"] for n in store.list_sticky_notes()] == [b["id"], a["id"]]      # 고쳐도 자리는 그대로
 
 
 def test_same_time_orders_by_id(store, monkeypatch):
@@ -158,6 +162,150 @@ def test_old_db_without_table_gains_it(tmp_path):
         again.close()
 
 
+# ───────────────────────── 꾸민 글 · 순서 · 길이 · 접기 (Storage) ─────────────────────────
+def test_rich_body_is_cleaned_and_plain_text_follows(store):
+    dirty = ('<ul data-chk="1" onclick="x()"><li data-done="1">세특 <b style="color:red">마무리</b></li>'
+             '<li>성적 확인<script>alert(1)</script></li></ul><img src=x onerror=alert(1)><div>끝</div>')
+    a = store.add_sticky_note(title="할 일", body="이 글은 안 쓰임", body_html=dirty)
+    assert a["body_html"] == ('<ul data-chk="1"><li data-done="1">세특 <b>마무리</b></li><li>성적 확인</li></ul>'
+                              "<div>끝</div>")
+    assert a["body"] == "[x] 세특 마무리\n[ ] 성적 확인\n끝"
+    b = store.update_sticky_note(a["id"], body_html="<div><u>밑줄</u> 과 <s>취소선</s></div>")
+    assert b["body_html"] == "<div><u>밑줄</u> 과 <s>취소선</s></div>" and b["body"] == "밑줄 과 취소선"
+    assert b["updated_at"] > a["updated_at"]
+    same = store.update_sticky_note(a["id"], body_html="<div><u>밑줄</u> 과 <s>취소선</s></div>")
+    assert same == b                                         # 같은 글이면 고친 시각도 그대로
+    both = store.update_sticky_note(a["id"], body="버려질 글", body_html="<div>꾸민 글이 이김</div>")
+    assert (both["body"], both["body_html"]) == ("꾸민 글이 이김", "<div>꾸민 글이 이김</div>")
+    plain = store.update_sticky_note(a["id"], body="글자만\n두 줄")       # 글자만 고치면 꾸밈은 사라짐
+    assert plain["body_html"] == "<div>글자만</div><div>두 줄</div>"
+    empty = store.update_sticky_note(a["id"], body_html="<div><br></div>")
+    assert (empty["body"], empty["body_html"]) == ("", "")
+    stored = store.conn.execute("SELECT body_html FROM sticky_notes WHERE id=?", (a["id"],)).fetchone()[0]
+    assert stored is None
+
+
+def test_rich_body_is_cut_to_limit(store):
+    a = store.add_sticky_note(body_html="<div>" + "가" * (STICKY_BODY_MAX + 30) + "</div><div>뒤</div>")
+    assert a["body"] == "가" * STICKY_BODY_MAX
+    b = store.update_sticky_note(a["id"], body_html="<b>" + "나" * (STICKY_BODY_MAX + 5) + "</b>")
+    assert b["body"] == "나" * STICKY_BODY_MAX and b["body_html"] == "<b>" + "나" * STICKY_BODY_MAX + "</b>"
+
+
+def test_stale_rich_body_falls_back_to_plain(store):
+    """글자만 고치는 옛 버전(시험판 1)이 body 만 바꿔 놓은 DB: 낡은 꾸민 글 대신 body 를 보여 줌"""
+    a = store.add_sticky_note(body_html="<div><b>예전 글</b></div>")
+    with store.conn:
+        store.conn.execute("UPDATE sticky_notes SET body='옛 버전에서 고친 글' WHERE id=?", (a["id"],))
+    got = store.get_sticky_note(a["id"])
+    assert (got["body"], got["body_html"]) == ("옛 버전에서 고친 글", "<div>옛 버전에서 고친 글</div>")
+    with store.conn:                                         # 누가 DB 에 직접 넣은 위험한 글도 읽을 때 걸러짐
+        store.conn.execute("UPDATE sticky_notes SET body='x', body_html='<div onclick=\"a()\">x</div><script>b()</script>' "
+                           "WHERE id=?", (a["id"],))
+    assert store.get_sticky_note(a["id"])["body_html"] == "<div>x</div>"
+
+
+def test_new_note_goes_on_top_and_reorder(store):
+    a, b, c = (store.add_sticky_note(body=f"메모 {i}")["id"] for i in range(3))
+    assert [n["id"] for n in store.list_sticky_notes()] == [c, b, a]
+    assert store.reorder_sticky_notes([a, c, b]) is True
+    assert [n["id"] for n in store.list_sticky_notes()] == [a, c, b]
+    store.update_sticky_note(b, body="고쳐도 자리는 그대로")
+    assert [n["id"] for n in store.list_sticky_notes()] == [a, c, b]
+    d = store.add_sticky_note(body="새 메모")["id"]
+    assert [n["id"] for n in store.list_sticky_notes()] == [d, a, c, b]
+    e = store.add_sticky_note(body="또 새 메모")["id"]
+    assert [n["id"] for n in store.list_sticky_notes()] == [e, d, a, c, b]
+    assert store.reorder_sticky_notes([b, 999, "abc", True, b, e]) is True       # 없는 번호·겹친 번호는 건너뜀
+    assert [n["id"] for n in store.list_sticky_notes()][-2:] == [b, e]
+    for bad in ([], None, "12", [0, -1, None]):
+        assert store.reorder_sticky_notes(bad) is False
+    store.delete_sticky_note(a)
+    store.reorder_sticky_notes([c, a, b, d, e])                                  # 지운 메모는 건너뜀
+    assert [n["id"] for n in store.list_sticky_notes()] == [c, b, d, e]
+    assert store.restore_sticky_note(a)["id"] == a
+    listed = store.list_sticky_notes()
+    assert [n["id"] for n in listed] == [c, a, b, d, e]                          # 지운 메모는 있던 칸(둘째)으로 돌아옴
+    assert len({n["sort_order"] for n in listed}) == 5                           # 번호가 겹치지 않음
+
+
+def test_restored_note_stays_below_newer_note(store):
+    """맨 위 메모 둘을 지우고 새 메모를 만든 뒤 지운 메모를 되살려도 새 메모가 맨 위"""
+    a, b, c = (store.add_sticky_note(body=f"메모 {i}")["id"] for i in range(3))
+    store.delete_sticky_note(b)
+    store.delete_sticky_note(c)
+    d = store.add_sticky_note(body="새 메모")["id"]
+    assert store.restore_sticky_note(c)["id"] == c
+    assert store.restore_sticky_note(b)["id"] == b
+    listed = store.list_sticky_notes()
+    assert [n["id"] for n in listed] == [d, c, b, a]
+    assert len({n["sort_order"] for n in listed}) == 4
+
+
+def test_fold_and_height_keep_updated_at(store):
+    a = store.add_sticky_note(body="길이를 바꿀 메모")
+    folded = store.update_sticky_note(a["id"], folded=True)
+    assert folded["folded"] is True and folded["updated_at"] == a["updated_at"]
+    tall = store.update_sticky_note(a["id"], list_h=220.7, folded=False)
+    assert (tall["list_h"], tall["folded"], tall["updated_at"]) == (220, False, a["updated_at"])
+    assert store.update_sticky_note(a["id"], list_h=5)["list_h"] == storage_mod.STICKY_LIST_H_MIN
+    assert store.update_sticky_note(a["id"], list_h=99999)["list_h"] == storage_mod.STICKY_LIST_H_MAX
+    for bad in (None, "200", True, [1], float("nan"), float("inf"), float("-inf")):
+        assert store.update_sticky_note(a["id"], list_h=bad)["list_h"] == storage_mod.STICKY_LIST_H_MAX
+    assert store.reorder_sticky_notes([a["id"]]) is True
+    assert store.get_sticky_note(a["id"])["updated_at"] == a["updated_at"]       # 순서를 바꿔도 고친 시각은 그대로
+
+
+def test_beta1_table_gains_new_columns(tmp_path):
+    """시험판 1(0.11.0-beta.1)이 만든 표: 새 칸이 없음 → 열면 생기고, 있던 메모와 보이던 차례(최근에 고친 것이 위)는 그대로"""
+    path = str(tmp_path / "beta1.db")
+    first = Storage(path)
+    with first.conn:
+        first.conn.execute("DROP TABLE sticky_notes")
+        first.conn.execute(
+            "CREATE TABLE sticky_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL DEFAULT '', "
+            "body TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT 'yellow', pinned INTEGER NOT NULL DEFAULT 0, "
+            "x INTEGER, y INTEGER, w INTEGER, h INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT)")
+        for body, edited, gone in (("먼저 썼지만 방금 고친 메모", "2026-12-03 10:00:00.000", None),
+                                   ("나중에 쓴 메모\n둘째 줄", "2026-12-02 09:00:00.000", None),
+                                   ("지운 메모", "2026-12-02 12:00:00.000", "2026-12-02 13:00:00.000"),
+                                   ("가장 오래전에 고친 메모", "2026-12-01 09:00:00.000", None)):
+            first.conn.execute("INSERT INTO sticky_notes (body, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?)",
+                               (body, "2026-12-01 09:00:00.000", edited, gone))
+    first.close()
+    again = Storage(path)
+    try:
+        assert again.conn.in_transaction is False       # 순서를 적은 뒤 저장을 끝냄 (다른 프로그램이 잠기지 않게)
+        notes = again.list_sticky_notes()
+        assert [set(n) for n in notes] == [NOTE_KEYS] * 3
+        assert [n["body"] for n in notes] == ["먼저 썼지만 방금 고친 메모", "나중에 쓴 메모\n둘째 줄", "가장 오래전에 고친 메모"]
+        assert notes[1]["body_html"] == "<div>나중에 쓴 메모</div><div>둘째 줄</div>"
+        assert (notes[0]["list_h"], notes[0]["folded"]) == (None, False)
+        assert [n["sort_order"] for n in notes] == sorted(n["sort_order"] for n in notes)
+        ids = [n["id"] for n in notes]
+        new = again.add_sticky_note(body_html="<div><i>새 메모</i></div>")
+        assert [n["id"] for n in again.list_sticky_notes()] == [new["id"]] + ids      # 새 메모는 그 위
+        assert again.restore_sticky_note(3)["body"] == "지운 메모"                    # 지웠던 메모도 고친 때 차례의 제자리로
+        assert [n["id"] for n in again.list_sticky_notes()] == [new["id"], ids[0], 3, ids[1], ids[2]]
+        assert again.reorder_sticky_notes([ids[2], new["id"], ids[0], 3, ids[1]]) is True
+        assert [n["id"] for n in again.list_sticky_notes()] == [ids[2], new["id"], ids[0], 3, ids[1]]
+        # 시험판 1 로 되돌려 쓰는 동안 만든 메모(순서 칸이 비어 있음)는 다음에 열 때 맨 위로
+        with again.conn:
+            again.conn.execute("INSERT INTO sticky_notes (body, created_at, updated_at) VALUES ('옛 버전에서 만든 메모', "
+                               "'2026-12-04 09:00:00.000', '2026-12-04 09:00:00.000')")
+    finally:
+        again.close()
+    third = Storage(path)
+    try:
+        assert third.conn.in_transaction is False
+        listed = third.list_sticky_notes()
+        assert listed[0]["body"] == "옛 버전에서 만든 메모"
+        assert [n["id"] for n in listed[1:]] == [ids[2], new["id"], ids[0], 3, ids[1]]
+        assert len({n["sort_order"] for n in listed}) == len(listed)
+    finally:
+        third.close()
+
+
 # ───────────────────────── CalendarAPI ─────────────────────────
 class FakeHost:
     """CalendarAPI 가 알리는 쪽 (창 없이 불린 것만 적음)"""
@@ -183,7 +331,7 @@ def test_api_public_names():
     assert {"notes_list", "note_create", "note_update", "note_delete", "note_restore"} <= public
     assert not [name for name in public if name.startswith("memo")]         # 옛 캡처·글 메모 API 는 없음
     assert not [name for name in public if "note" in name and name not in
-                {"notes_list", "note_create", "note_update", "note_delete", "note_restore"}]
+                {"notes_list", "notes_reorder", "note_create", "note_update", "note_delete", "note_restore"}]
 
 
 def test_api_instance_hides_internals(api):
@@ -217,6 +365,46 @@ def test_api_shapes(api):
     back = api.note_restore(nid)
     assert back["ok"] is True and back["note"]["body"] == "목요일 오후 4시, 교실"
     assert nid in [n["id"] for n in api.notes_list()["notes"]]
+
+
+def test_api_rich_body_reorder_and_layout(api):
+    a = api.note_create({"body_html": "<div><b>굵게</b><script>x()</script></div>", "body": "안 쓰임"})["note"]
+    assert (a["body_html"], a["body"]) == ("<div><b>굵게</b></div>", "굵게")
+    b = api.note_create({"body": "둘째"})["note"]
+    host = api._host
+    del host.calls[:], host.syncs[:]
+
+    upd = api.note_update(a["id"], {"body_html": '<ul data-chk="1"><li data-done="1" style="x">끝낸 일</li><li>할 일</li></ul>'})
+    assert upd["note"]["body_html"] == '<ul data-chk="1"><li data-done="1">끝낸 일</li><li>할 일</li></ul>'
+    assert upd["note"]["body"] == "[x] 끝낸 일\n[ ] 할 일"
+    assert host.calls == [(a["id"], "calendar")] and host.syncs == [False]
+    assert api.note_update(a["id"], {"body_html": 5})["note"] == upd["note"]      # 꼴이 안 맞는 값은 버림
+
+    # 접기·길이만 바꾼 것은 바탕화면 창에 알리지 않음 (글과 함께 오면 알림)
+    del host.calls[:]
+    lay = api.note_update(a["id"], {"folded": True, "list_h": 180})
+    assert (lay["note"]["folded"], lay["note"]["list_h"], lay["note"]["updated_at"]) == (True, 180, upd["note"]["updated_at"])
+    assert host.calls == []
+    odd = api.note_update(a["id"], {"folded": "yes", "list_h": "180"})
+    assert (odd["note"]["folded"], odd["note"]["list_h"]) == (True, 180)
+    assert api.note_update(a["id"], {"list_h": True})["note"]["list_h"] == 180
+    assert api.note_update(a["id"], {"list_h": float("nan")})["note"]["list_h"] == 180
+    assert api.note_update(a["id"], {"list_h": float("inf")})["note"]["list_h"] == 180
+    assert host.calls == [(a["id"], "calendar")] * 4          # 바뀐 것이 없는 빈 요청은 예전처럼 알림
+    del host.calls[:]
+    api.note_update(a["id"], {"title": "제목", "folded": False})
+    assert host.calls == [(a["id"], "calendar")]
+
+    del host.calls[:]
+    assert [n["id"] for n in api.notes_list()["notes"]] == [b["id"], a["id"]]
+    done = api.notes_reorder([a["id"], b["id"]])
+    assert done["ok"] is True and done["error"] == "" and [n["id"] for n in done["notes"]] == [a["id"], b["id"]]
+    mixed = api.notes_reorder([b["id"], "7", None, True, 2.5, a["id"]])
+    assert mixed["ok"] is True and [n["id"] for n in mixed["notes"]] == [b["id"], a["id"]]
+    for bad in (None, "abc", {"a": 1}, [], ["x"]):
+        failed = api.notes_reorder(bad)
+        assert failed["ok"] is False and failed["error"] and [n["id"] for n in failed["notes"]] == [b["id"], a["id"]]
+    assert host.calls == []                                   # 순서는 바탕화면 창과 상관없음
 
 
 def test_api_missing_note(api):
@@ -564,6 +752,10 @@ def test_window_api_get_save_unpin_delete(env):
     assert env.factory.window(a["id"]).js == []               # 바꾼 창 자신에게는 다시 알리지 않음
     assert env.host.window.js == [f"window.stickyNotesChanged && window.stickyNotesChanged({a['id']})"]
     assert js.save("이상한 값")["note"] == saved["note"]
+    rich = js.save({"body_html": '<div>꾸민 <b onmouseover="x()">내용</b></div>', "folded": True, "list_h": 300})
+    assert (rich["note"]["body_html"], rich["note"]["body"]) == ("<div>꾸민 <b>내용</b></div>", "꾸민 내용")
+    assert (rich["note"]["folded"], rich["note"]["list_h"]) == (False, None)      # 메모 탭 모양은 메모 창에서 못 바꿈
+    assert js.save({"body": "고친 내용"})["note"]["body_html"] == "<div>고친 내용</div>"
 
     assert js.unpin()["note"]["pinned"] is False
     assert env.mgr.hwnds() == [] and env.factory.window(a["id"]).destroyed == 1
@@ -1174,3 +1366,36 @@ def test_cleanup_goes_on_when_a_step_fails(env):
     assert env.host._plan.stopped == 1 and env.factory.window(a["id"]).destroyed == 1
     env.host._sticky = None                                   # 메모 창 관리가 없어도(준비 전에 닫힘) 문제없음
     assert Shutdown(env.host, None, close_settings=lambda: None).cleanup() is True
+
+
+# ───────────────────────── 화면 파일 (calendar.html · sticky.html) ─────────────────────────
+def _between(text: str, begin: str, end: str) -> str:
+    assert text.count(begin) == 1 and text.count(end) == 1
+    return text[text.index(begin):text.index(end) + len(end)]
+
+
+@pytest.mark.parametrize("begin, end", [
+    ("/* STICKY-EDIT BEGIN", "/* STICKY-EDIT END */"),
+    ("/* STICKY-EDIT-CSS BEGIN", "/* STICKY-EDIT-CSS END */"),
+])
+def test_editor_code_is_the_same_in_both_screens(begin, end):
+    """글 꾸미기 코드는 두 화면에 똑같이 들어 있어야 함 (한쪽만 고치면 메모 탭과 메모 창이 다르게 움직임)"""
+    blocks = [_between((HTML_DIR / name).read_text(encoding="utf-8").replace("\r\n", "\n"), begin, end)
+              for name in ("calendar.html", "sticky.html")]
+    assert blocks[0] == blocks[1] and len(blocks[0]) > 200
+
+
+def test_screens_send_rich_body_and_use_new_api():
+    cal = (HTML_DIR / "calendar.html").read_text(encoding="utf-8")
+    note = (HTML_DIR / "sticky.html").read_text(encoding="utf-8")
+    for name in ("notes_list", "notes_reorder", "note_create", "note_update", "note_delete", "note_restore"):
+        assert f"api.{name}(" in cal and f"    {name}: async" in cal        # 진짜 API 를 부르고, 미리보기(MockAPI)에도 있음
+    assert "body_html: ed.innerHTML" in cal and 'queue("body_html", ed.innerHTML)' in note
+    # 화면에 넣는 꾸민 글은 화면에서도 한 번 더 거름 (서버를 아직 안 거친 글을 다시 그릴 때 대비)
+    assert "StickyEdit.clean(n.body_html)" in cal and "StickyEdit.clean(note[k])" in note
+    assert "${n.body_html" not in cal
+    assert "<textarea" not in note                             # 글자만 저장하던 옛 칸이 남아 있으면 꾸밈이 지워짐
+    # 화면의 높이 범위·색 이름은 저장 쪽과 같아야 함
+    assert f"STICKY_H_MIN = {storage_mod.STICKY_LIST_H_MIN}, STICKY_H_MAX = {storage_mod.STICKY_LIST_H_MAX}" in cal
+    for color in STICKY_COLORS:
+        assert f'["{color}", "' in cal and f"{color}: [" in note

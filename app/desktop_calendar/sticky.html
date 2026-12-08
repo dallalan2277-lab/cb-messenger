@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>스티커 메모</title>
 <style>
-  /* 바탕화면에 붙는 스티커 메모 창 하나. 색표는 calendar.html · sticky_windows.py 와 같음. 아이콘은 글자만 씀 */
+  /* 바탕화면에 붙는 스티커 메모 창 하나. 바탕색은 calendar.html · sticky_windows.py 와 같음. 아이콘은 글자만 씀 */
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body {
@@ -28,10 +28,12 @@
     font: inherit; font-size: 15px; font-weight: 700; padding: 10px 12px 0;
   }
   #body {
-    flex: 1; min-height: 0; width: 100%; border: 0; outline: none; resize: none; background: transparent; color: #202124;
-    font: inherit; font-size: 14px; line-height: 1.55; padding: 6px 12px 10px;
+    flex: 1; min-height: 0; width: 100%; outline: none; color: #202124;
+    font-size: 14px; line-height: 1.55; padding: 6px 12px 4px;
   }
-  #title::placeholder, #body::placeholder { color: #5f6368; }
+  #title::placeholder { color: #5f6368; }
+  /* 글자 꾸미기 줄: 오른쪽 끝은 크기 손잡이(◢) 자리라 비워 둠 */
+  .tools { flex: none; display: flex; align-items: center; gap: 2px; padding: 0 22px 3px 8px; overflow: hidden; }
   .menu {
     position: absolute; top: 32px; right: 4px; width: 200px; z-index: 5; background: #fff; color: #202124;
     border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.3); padding: 10px 0 6px;
@@ -51,8 +53,24 @@
     font-size: 10px; line-height: 1; padding: 0 2px 2px 0; color: rgba(0,0,0,0.35);
     cursor: nwse-resize; touch-action: none; user-select: none; -webkit-user-select: none;
   }
-  .msg { position: absolute; left: 12px; bottom: 3px; font-size: 11px; color: #a50e0e; pointer-events: none; }
+  .msg { flex: none; padding: 0 12px 2px; font-size: 11px; color: #a50e0e; }
   .msg:empty { display: none; }
+  /* STICKY-EDIT-CSS BEGIN — calendar.html 과 sticky.html 에 똑같이 들어 있음. 꾸민 글 칸(.se-rich)과 꾸미기 단추(.se-tool) */
+  .se-rich { overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; cursor: text; user-select: text; -webkit-user-select: text; }
+  .se-rich:empty::before { content: attr(data-ph); color: #5f6368; }
+  .se-rich ul { margin: 0; padding-left: 20px; }
+  .se-rich ul[data-chk] { list-style: none; padding-left: 0; }
+  .se-rich ul[data-chk] > li { position: relative; padding-left: 24px; }
+  .se-rich ul[data-chk] > li::before { content: "☐"; position: absolute; left: 3px; top: 0; font-size: 1.1em; cursor: pointer; }
+  .se-rich ul[data-chk] > li[data-done]::before { content: "☑"; }
+  .se-rich ul[data-chk] > li[data-done] { text-decoration: line-through; color: #5f6368; }
+  .se-tool { flex: none; height: 26px; min-width: 24px; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: #202124; font: inherit; font-size: 13px; line-height: 1; cursor: pointer; }
+  .se-tool:hover { background: rgba(0,0,0,0.12); }
+  .se-bold { font-weight: 800; }
+  .se-italic { font-style: italic; }
+  .se-underline { text-decoration: underline; }
+  .se-strikeThrough { text-decoration: line-through; font-size: 12px; }
+  /* STICKY-EDIT-CSS END */
 </style>
 </head>
 <body>
@@ -63,13 +81,14 @@
     <button class="ib" id="unpinBtn" type="button" aria-label="바탕화면에서 떼기" title="바탕화면에서 떼기 (메모 탭엔 남아요)">×</button>
   </div>
   <input id="title" type="text" maxlength="200" placeholder="제목" aria-label="메모 제목" autocomplete="off" spellcheck="false">
-  <textarea id="body" placeholder="내용을 쓰세요" aria-label="메모 내용" spellcheck="false"></textarea>
+  <div id="body" class="se-rich" contenteditable="true" role="textbox" aria-multiline="true" aria-label="메모 내용" data-ph="내용을 쓰세요" spellcheck="false"></div>
+  <div class="msg" id="msg" role="status" aria-live="polite"></div>
+  <div class="tools" id="tools" role="toolbar" aria-label="글자 꾸미기"></div>
   <div class="menu" id="menu" hidden>
     <div class="colors" id="colors" role="group" aria-label="메모 색"></div>
     <button class="mi" id="showBtn" type="button">메모 탭에서 보기</button>
     <button class="mi danger" id="delBtn" type="button">지우기</button>
   </div>
-  <div class="msg" id="msg" role="status" aria-live="polite"></div>
   <div class="grip" id="grip" aria-hidden="true" title="끌어서 크기 바꾸기">◢</div>
 <script>
 "use strict";
@@ -85,15 +104,129 @@ let sending = null;       // 보내는 중인 칸
 let inFlight = null;      // 보내는 중인 저장 (끝나기를 기다릴 때 씀)
 let saveTimer = 0;
 let loadSeq = 0;
+let loading = 0;          // 읽는 중인 요청 수
+let firstLoad = true;     // 아직 한 번도 메모를 받아 보여 주지 못함
+
+/* STICKY-EDIT BEGIN — calendar.html 과 sticky.html 에 똑같이 들어 있음 (tests/test_sticky_notes.py 가 같은지 확인).
+   메모 글 꾸미기: 굵게·기울임·밑줄·취소선·글머리 목록·체크 칸. 글 칸은 contenteditable, 저장은 부르는 쪽이 innerHTML 을 보냄
+   (서버가 app/sticky_html.py 로 걸러 저장). 붙여 넣기·끌어 놓기는 글자만 받고, 화면에 넣는 글은 clean() 으로 한 번 더 거름. */
+const StickyEdit = (() => {
+  const TOOLS = [["bold", "굵게 (Ctrl+B)", "B"], ["italic", "기울임 (Ctrl+I)", "I"], ["underline", "밑줄 (Ctrl+U)", "U"],
+    ["strikeThrough", "취소선", "ab"], ["list", "글머리 목록", "☰"], ["check", "체크 칸", "☑"]];
+  const toolbarHtml = () => TOOLS.map(([kind, name, label]) =>
+    `<button class="se-tool se-${kind}" type="button" data-tool="${kind}" aria-label="${name}" title="${name}">${label}</button>`).join("");
+  // 화면에 넣기 전에 거름: 정해 둔 태그만 새로 만들어 남기고 속성은 체크 표시 둘뿐 (서버의 app/sticky_html.py 와 같은 규칙).
+  // 서버가 이미 거른 글이라 보통은 그대로지만, 아직 서버를 안 거친 글(방금 친 것)을 다시 그릴 때도 같은 규칙을 지키게 함
+  const KEEP = { B: "b", STRONG: "b", I: "i", EM: "i", U: "u", INS: "u", S: "s", STRIKE: "s", DEL: "s", DIV: "div", P: "div", BR: "br", UL: "ul", OL: "ul", LI: "li" };
+  const DROP = ["SCRIPT", "STYLE", "HEAD", "TITLE", "IFRAME", "OBJECT", "TEMPLATE", "NOSCRIPT", "TEXTAREA", "SELECT", "SVG", "MATH", "NOFRAMES", "AUDIO", "VIDEO", "CANVAS"];
+  function clean(html) {
+    const text = String(html || ""); if (!text) return "";
+    const doc = new DOMParser().parseFromString(text, "text/html");   // 따로 떨어진 문서라 여기서는 아무것도 실행되지 않음
+    const out = document.createElement("div");
+    const copy = (from, to) => from.childNodes.forEach((node) => {
+      if (node.nodeType === 3) { to.appendChild(document.createTextNode(node.nodeValue)); return; }
+      if (node.nodeType !== 1 || DROP.includes(node.nodeName.toUpperCase())) return;
+      const tag = KEEP[node.nodeName];
+      if (!tag) { copy(node, to); return; }            // 모르는 태그: 글자만 남김
+      const el = document.createElement(tag);
+      if (tag === "ul" && node.hasAttribute("data-chk")) el.setAttribute("data-chk", "1");
+      if (tag === "li" && node.hasAttribute("data-done")) el.setAttribute("data-done", "1");
+      to.appendChild(el); if (tag !== "br") copy(node, el);
+    });
+    copy(doc.body, out);
+    return out.innerHTML;
+  }
+  const up = (node, ed, tag) => { while (node && node !== ed) { if (node.nodeName === tag) return node; node = node.parentNode; } return null; };
+  const caretNode = (ed) => { const sel = window.getSelection(); return sel && sel.rangeCount && ed.contains(sel.anchorNode) ? sel.anchorNode : null; };
+  // 커서가 있는 목록. 빈 칸에서 막 만든 목록은 커서가 칸 자체에 걸려 있어 그 자리의 자식에서 찾음
+  function listAt(ed) {
+    const node = caretNode(ed); const found = up(node, ed, "UL");
+    if (found || !node || !node.childNodes || !node.childNodes.length) return found;
+    const child = node.childNodes[Math.min(window.getSelection().anchorOffset, node.childNodes.length - 1)];
+    if (!child || child.nodeType !== 1) return null;
+    return child.nodeName === "UL" ? child : child.querySelector("ul");
+  }
+  function focusEnd(ed) {            // 이 칸에 포커스를 주고, 커서가 이 칸에 없으면 맨 끝에 둠
+    if (document.activeElement !== ed) ed.focus({ preventScroll: true });
+    if (caretNode(ed)) return;
+    const range = document.createRange(); range.selectNodeContents(ed); range.collapse(false);
+    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+  }
+  // 한글을 조합하는 중에는 단추를 눌러도 포커스를 붙잡지 않음 → 브라우저가 조합을 먼저 끝낸 뒤 꾸밈이 적용됨
+  let composing = false;
+  document.addEventListener("compositionstart", (ev) => { composing = !!(ev.target && ev.target.closest && ev.target.closest(".se-rich")); });
+  document.addEventListener("compositionend", () => { composing = false; });
+  const hold = (ev) => { if (!composing) ev.preventDefault(); };   // 단추의 mousedown: 고른 글이 풀리지 않게
+  function exec(ed, kind) {          // 단추를 눌렀을 때
+    focusEnd(ed);
+    let list = listAt(ed);
+    if (kind === "list") {
+      if (list && list.hasAttribute("data-chk")) {             // 체크 칸 → 그냥 목록
+        list.removeAttribute("data-chk");
+        list.querySelectorAll("li[data-done]").forEach((li) => li.removeAttribute("data-done"));
+      } else document.execCommand("insertUnorderedList");
+    } else if (kind === "check") {
+      if (list && list.hasAttribute("data-chk")) document.execCommand("insertUnorderedList");   // 체크 칸 풀기
+      else {
+        if (!list) { document.execCommand("insertUnorderedList"); list = listAt(ed); }
+        if (list) list.setAttribute("data-chk", "1");
+      }
+    } else if (TOOLS.some((t) => t[0] === kind)) document.execCommand(kind);
+  }
+  function onInput(ed, ev) {         // 글을 친 뒤 (저장하기 전에 부름)
+    const type = ev ? ev.inputType : "";
+    if (type === "insertParagraph") {                          // 끝낸 줄에서 Enter: 새 줄은 안 끝낸 것으로
+      const li = up(caretNode(ed), ed, "LI"); if (li) li.removeAttribute("data-done");
+    }
+    if (type === "insertFromDrop" || type === "insertFromPaste") {   // 브라우저가 직접 넣은 것(메모 안에서 끌어 옮기기)은 바로 거름
+      const html = clean(ed.innerHTML); if (html !== ed.innerHTML) ed.innerHTML = html;
+    }
+    if (!(ev && ev.isComposing) && !ed.textContent && !ed.querySelector("li") && ed.querySelectorAll("br").length <= 1 && ed.innerHTML !== "") {
+      ed.innerHTML = "";             // 다 지우면 남는 빈 줄을 없앰 ('내용을 쓰세요'가 다시 보이게)
+    }
+  }
+  function onClick(ed, ev) {         // 체크 칸(줄 앞 네모)을 누르면 끝냄 표시를 바꿈. 바꿨으면 true
+    const li = ev.target && ev.target.closest ? ev.target.closest("li") : null;
+    if (!li || !ed.contains(li) || !li.parentNode || !li.parentNode.hasAttribute || !li.parentNode.hasAttribute("data-chk")) return false;
+    if (ev.clientX - li.getBoundingClientRect().left > 22) return false;
+    if (li.hasAttribute("data-done")) li.removeAttribute("data-done"); else li.setAttribute("data-done", "1");
+    return true;
+  }
+  function insertPlain(ev, data) {   // 붙여 넣기·끌어 놓기: 글자만
+    ev.preventDefault();
+    const text = data ? data.getData("text/plain") : "";
+    if (text) document.execCommand("insertText", false, text);
+  }
+  const onPaste = (ev) => insertPlain(ev, ev.clipboardData);
+  // 메모 안에서 고른 글을 끌어 옮기는 것은 그대로 두고(옮기기 — 끝난 뒤 onInput 이 거름), 밖에서 끌어 온 것은 글자로만 넣음.
+  // 메모 안에서 시작한 끌기인지는 끌기에 붙여 둔 표시로 앎
+  const OWN = "application/x-sticky-own";
+  document.addEventListener("dragstart", (ev) => {
+    const el = ev.target && (ev.target.nodeType === 1 ? ev.target : ev.target.parentNode);
+    if (el && el.closest && el.closest(".se-rich") && ev.dataTransfer) { try { ev.dataTransfer.setData(OWN, "1"); } catch (_) { /* 무시 */ } }
+  });
+  function onDrop(ed, ev) {
+    if (ev.dataTransfer && [...ev.dataTransfer.types].includes(OWN)) return;
+    const range = document.caretRangeFromPoint ? document.caretRangeFromPoint(ev.clientX, ev.clientY) : null;
+    if (range && ed.contains(range.startContainer)) {
+      ed.focus({ preventScroll: true });
+      const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+    } else focusEnd(ed);
+    insertPlain(ev, ev.dataTransfer);
+  }
+  return { toolbarHtml, clean, hold, exec, onInput, onClick, onPaste, onDrop };
+})();
+/* STICKY-EDIT END */
 
 // 브라우저 미리보기용 (pywebview 가 없을 때). 실제 저장은 하지 않음
 function MockAPI() {
-  let n = { id: 1, title: "12월 할 일", body: "- 세특 마무리\n- 기말고사 성적 확인\n- 방학 안내문 보내기", color: "yellow", pinned: true,
-    x: null, y: null, w: null, h: null, created_at: "", updated_at: "" };
+  let n = { id: 1, title: "12월 할 일", body: "[x] 세특 마무리\n[ ] 기말고사 성적 확인\n[ ] 방학 안내문 보내기",
+    body_html: '<ul data-chk="1"><li data-done="1">세특 마무리</li><li>기말고사 <b>성적 확인</b></li><li>방학 안내문 보내기</li></ul>',
+    color: "yellow", pinned: true, x: null, y: null, w: null, h: null, created_at: "", updated_at: "" };
   const ok = () => ({ ok: true, error: "", note: { ...n } });
   return {
     get: async () => ok(),
-    save: async (changes) => { ["title", "body", "color"].forEach((k) => { if (changes && typeof changes[k] === "string") n[k] = changes[k]; }); return ok(); },
+    save: async (changes) => { ["title", "body_html", "color"].forEach((k) => { if (changes && typeof changes[k] === "string") n[k] = changes[k]; }); return ok(); },
     new_note: async () => ok(),
     unpin: async () => { n.pinned = false; return ok(); },
     delete: async () => ok(),
@@ -111,22 +244,27 @@ function paint() {        // 메모 색을 창에 입힘
 }
 
 // 받아 온 메모를 화면에 넣음. 치고 있는 칸(이 창을 쓰는 중이고 포커스가 있는 칸)과 아직 안 보낸 칸은 건드리지 않음 (한글 조합·커서가 끊기지 않게)
+// 내용은 꾸민 글(body_html: 프로그램이 안전하게 거른 것)을 그대로 넣음
 function show(fresh) {
   note = { ...fresh };
-  ["title", "body"].forEach((k) => {
-    const el = $(k); const mine = Object.prototype.hasOwnProperty.call(dirty, k) || (sending && Object.prototype.hasOwnProperty.call(sending, k));
+  [["title", "title"], ["body_html", "body"]].forEach(([k, id]) => {
+    const el = $(id); const mine = Object.prototype.hasOwnProperty.call(dirty, k) || (sending && Object.prototype.hasOwnProperty.call(sending, k));
     if (mine || (document.activeElement === el && document.hasFocus())) return;   // 다른 창에 가 있으면 새 글로 바꿈
-    const value = String(note[k] || ""); if (el.value !== value) el.value = value;
+    if (id === "title") { const value = String(note[k] || ""); if (el.value !== value) el.value = value; }
+    else { const html = StickyEdit.clean(note[k]); if (el.innerHTML !== html) el.innerHTML = html; }   // 넣기 전에 한 번 더 거름
   });
   paint();
 }
 
-async function load(first) {
+async function load() {
   const seq = ++loadSeq;
   let r;
+  loading++;
   try { r = await api.get(); } catch (ex) { r = null; }
-  if (seq !== loadSeq) return;
+  loading--;
+  if (seq !== loadSeq) return;             // 더 새로 읽기 시작했거나, 읽는 사이에 저장이 끝남(그쪽이 다시 읽음)
   if (!r || !r.ok || !r.note) return;      // 지워진 메모: 창은 프로그램이 닫음
+  const first = firstLoad; firstLoad = false;
   show(r.note);
   if (first) {
     try { document.title = TITLE_PREFIX + note.id; } catch (_) { /* 무시 */ }
@@ -153,7 +291,11 @@ async function sendDirty() {
   let r;
   try { r = await api.save(sending); } catch (ex) { r = { ok: false, error: String(ex.message || ex) }; }
   const sent = sending; sending = null; inFlight = null;
-  if (r && r.ok) { say(""); if (r.note && note) note.updated_at = r.note.updated_at; return true; }
+  if (r && r.ok) {
+    say(""); if (r.note && note) note.updated_at = r.note.updated_at;
+    if (loading) load();                   // 저장보다 먼저 읽기 시작한 것은 옛 글일 수 있음 → 버리고 다시 읽음
+    return true;
+  }
   dirty = { ...sent, ...dirty }; say((r && r.error) || "저장하지 못했어요.");   // 다음에 칠 때·칸에서 나올 때 다시 보냄
   return false;
 }
@@ -248,9 +390,18 @@ function bindDragAndResize() {
 function bindUI() {
   $("colors").innerHTML = Object.keys(COLORS).map((id) =>
     `<button class="color" type="button" data-color="${id}" aria-label="${COLORS[id][0]}" aria-pressed="false" style="background:${COLORS[id][1]}"></button>`).join("");
-  ["title", "body"].forEach((k) => {
-    $(k).addEventListener("input", () => queue(k, $(k).value));
-    $(k).addEventListener("blur", flush);              // 칸에서 나오면 바로 저장
+  const ed = $("body"); const saveBody = () => queue("body_html", ed.innerHTML);
+  $("title").addEventListener("input", () => queue("title", $("title").value));
+  ed.addEventListener("input", (ev) => { StickyEdit.onInput(ed, ev); saveBody(); });
+  ed.addEventListener("click", (ev) => { if (StickyEdit.onClick(ed, ev)) saveBody(); });   // 체크 칸 누르기
+  ed.addEventListener("paste", StickyEdit.onPaste);
+  ed.addEventListener("drop", (ev) => StickyEdit.onDrop(ed, ev));
+  [$("title"), ed].forEach((el) => el.addEventListener("blur", flush));   // 칸에서 나오면 바로 저장
+  $("tools").innerHTML = StickyEdit.toolbarHtml();
+  $("tools").addEventListener("mousedown", (ev) => { if (ev.target.closest("[data-tool]")) StickyEdit.hold(ev); });   // 고른 글이 풀리지 않게
+  $("tools").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-tool]"); if (!b) return;
+    StickyEdit.exec(ed, b.dataset.tool); StickyEdit.onInput(ed); saveBody();
   });
   $("title").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); $("body").focus(); } });
   window.addEventListener("blur", flush);              // 다른 창으로 갈 때도
@@ -286,10 +437,10 @@ async function boot(realApi) {
   if (api) return;
   api = realApi || MockAPI();
   bindUI();
-  await load(true);
+  await load();
 }
 // 메모 탭이나 다른 곳에서 이 메모가 바뀜 (프로그램이 부름)
-window.stickyChanged = () => { if (api) load(false); };
+window.stickyChanged = () => { if (api) load(); };
 if (window.pywebview && window.pywebview.api) boot(window.pywebview.api);
 else window.addEventListener("pywebviewready", () => boot(window.pywebview.api));
 setTimeout(() => { if (!api) boot(null); }, 800);   // 일반 브라우저: 미리보기 모드

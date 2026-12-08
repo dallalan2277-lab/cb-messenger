@@ -229,41 +229,75 @@
   .quote { border-left: 3px solid var(--accent); padding: 4px 8px; color: var(--dim); font-size: 12px; margin: 4px 0 10px; white-space: pre-wrap; }
   details.raw summary { cursor: pointer; color: var(--dim); font-size: 12px; margin-bottom: 6px; }
 
-  /* ---------- 스티커 메모 (메모 탭) ----------
-     카드는 메모 색(밝은 종이색) 그대로라 테마와 상관없이 글자는 늘 어두운 색. 색표는 sticky.html · sticky_windows.py 와 같음 */
+  /* ---------- 메모 (메모 탭) ----------
+     카드는 메모 색(밝은 종이색) 그대로라 테마와 상관없이 글자는 늘 어두운 색. 바탕색은 sticky.html · sticky_windows.py 와 같고,
+     윗줄(제목 줄)은 같은 색을 조금 진하게 해서 메모끼리 잘 나뉘어 보이게 함 */
   .sn-head { display: flex; align-items: center; gap: 8px; }
-  .sn-head h2 { margin: 0; font-size: 15px; font-weight: 700; }
+  .sn-head h2 { margin: 0; font-size: 16px; font-weight: 700; }
   .sn-head .cnt { font-size: 12px; color: var(--dim); }
-  .sn-head .btn { margin-left: auto; height: 30px; padding: 0 12px; font-size: 12px; font-weight: 700; }
-  .sn-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: -4px; }
+  .sn-head .btn { margin-left: auto; height: 32px; padding: 0 14px; font-size: 12px; font-weight: 700; }
+  .sn-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: -4px; }
   .sn-chip { height: 28px; padding: 0 10px; border-radius: 14px; font: inherit; font-size: 12px; cursor: pointer; background: transparent; color: var(--dim); border: 1px solid var(--line); }
   .sn-chip.on { background: var(--panel); color: var(--text); border-color: var(--accent); }
+  .sn-foldall { margin-left: auto; height: 28px; padding: 0 4px; border: 0; background: transparent; color: var(--dim); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
+  .sn-foldall:hover { color: var(--text); }
+  .sn-foldall[hidden] { display: none; }
   .sn-list { display: flex; flex-direction: column; gap: 10px; }
-  .sn-card { border-radius: 10px; color: #202124; box-shadow: 0 1px 2px rgba(0,0,0,0.25); flex: none; transition: box-shadow .15s; }
-  .sn-card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.35); }
-  .sn-top { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 10px 12px; color: inherit; border-radius: 10px; font: inherit; cursor: pointer; }
-  .sn-meta { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #4d5156; }
-  .sn-meta .pin { background: rgba(0,0,0,0.08); padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
-  .sn-meta .tog { margin-left: auto; white-space: nowrap; }
-  .sn-title { display: block; margin-top: 4px; font-size: 14px; font-weight: 700; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sn-body { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; margin-top: 2px; }
-  .sn-body.blank { color: #4d5156; opacity: 0.75; }
-  .sn-edit { padding: 0 12px 12px; display: flex; flex-direction: column; gap: 10px; }
-  .sn-edit input, .sn-edit textarea { width: 100%; box-sizing: border-box; border: 1px solid rgba(0,0,0,0.15); border-radius: 8px; background: rgba(255,255,255,0.55); color: #202124; user-select: text; -webkit-user-select: text; }
-  .sn-edit input { height: 36px; padding: 0 10px; font-size: 14px; font-weight: 700; }
-  .sn-edit textarea { height: 86px; min-height: 0; resize: none; padding: 8px 10px; font-size: 13px; line-height: 1.5; }
-  .sn-edit input:focus, .sn-edit textarea:focus { border-color: #202124; }
-  .sn-edit input::placeholder, .sn-edit textarea::placeholder { color: #5f6368; }
-  .sn-colors { display: flex; gap: 8px; align-items: center; }
-  .sn-colors .lab { font-size: 11px; color: #4d5156; margin-right: 2px; }
-  .sn-color { width: 24px; height: 24px; border-radius: 50%; padding: 0; cursor: pointer; border: 2px solid rgba(0,0,0,0.18); }
+  .sn-card { position: relative; flex: none; border-radius: 10px; overflow: hidden; color: #202124; box-shadow: 0 1px 2px rgba(0,0,0,0.25); }
+  .sn-card.shift { transition: transform .15s; }
+  .sn-card.drag { z-index: 5; opacity: 0.96; box-shadow: 0 8px 20px rgba(0,0,0,0.5); }
+  .sn-card.flash { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .sn-bar { display: flex; align-items: center; gap: 2px; padding: 4px 4px 4px 2px; }
+  .sn-ib { flex: none; height: 30px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #202124; font: inherit; cursor: pointer; }
+  .sn-ib:hover:not(:disabled) { background: rgba(0,0,0,0.14); }
+  .sn-ib:disabled { opacity: 0.3; cursor: default; }
+  .sn-grip { width: 24px; padding-right: 3px; cursor: grab; font-size: 16px; font-weight: 700; line-height: 1; letter-spacing: -3px; touch-action: none; }
+  .sn-card.drag .sn-grip { cursor: grabbing; }
+  .sn-ttl { flex: 1; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: #202124; font: inherit; font-size: 15px; font-weight: 700; text-overflow: ellipsis; user-select: text; -webkit-user-select: text; }
+  .sn-ttl::placeholder { color: #5f6368; font-weight: 500; }
+  .sn-ttl:focus { background: rgba(255,255,255,0.45); }
+  .sn-pin { flex: none; font-size: 11px; background: rgba(0,0,0,0.12); padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
+  .sn-mv { flex: none; display: flex; flex-direction: column; }
+  .sn-mv .sn-ib { width: 20px; height: 15px; border-radius: 4px; font-size: 8px; line-height: 1; }
+  .sn-fold { padding: 0 6px; font-size: 12px; }
+  .sn-rich { box-sizing: border-box; min-height: 40px; max-height: 160px; padding: 8px 12px 2px; font-size: 13.5px; line-height: 1.6; }
+  .sn-rich::-webkit-scrollbar { width: 6px; }
+  .sn-rich::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.28); border-radius: 999px; }
+  .sn-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 1px; padding: 4px 4px 0 8px; }
+  .sn-tools .se-tool { min-width: 22px; padding: 0 3px; }
+  .sn-dots { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+  .sn-color { flex: none; box-sizing: border-box; width: 14px; height: 14px; padding: 0; border-radius: 50%; cursor: pointer; border: 2px solid rgba(0,0,0,0.22); }
   .sn-color[aria-pressed="true"] { border-color: #202124; }
-  .sn-acts { display: flex; gap: 8px; }
-  .sn-acts button { height: 34px; border-radius: 8px; font: inherit; font-size: 12px; cursor: pointer; }
-  .sn-pinbtn { flex: 1; border: 0; background: #202124; color: #fff; font-weight: 500; }
-  .sn-del { padding: 0 14px; border: 1px solid rgba(0,0,0,0.2); background: transparent; color: #a50e0e; }
-  .sn-top:focus-visible, .sn-color:focus-visible, .sn-acts button:focus-visible, .sn-chip:focus-visible { outline: 2px solid #1a73e8; outline-offset: 1px; }
+  .sn-morebtn { width: 24px; height: 26px; margin-left: 2px; padding-bottom: 6px; font-size: 14px; font-weight: 700; }
+  .sn-more { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 6px 12px 2px; }
+  .sn-more[hidden] { display: none; }
+  .sn-more .when { flex: none; font-size: 11px; color: #4d5156; white-space: nowrap; }
+  .sn-more button { height: 32px; border: 1px solid rgba(0,0,0,0.25); border-radius: 8px; color: #202124; font: inherit; font-size: 12px; cursor: pointer; }
+  .sn-pinbtn { flex: 1; min-width: 116px; background: rgba(255,255,255,0.55); font-weight: 600; }
+  .sn-del { flex: none; padding: 0 12px; background: transparent; }
+  .sn-size { display: flex; align-items: center; justify-content: center; width: 100%; height: 14px; padding: 0; border: 0; background: transparent; cursor: ns-resize; touch-action: none; }
+  .sn-size i { display: block; width: 40px; height: 4px; border-radius: 2px; background: rgba(0,0,0,0.3); transition: width .12s, background .12s; }
+  .sn-size:hover i, .sn-size:focus-visible i { width: 56px; background: rgba(0,0,0,0.6); }
+  .sn-card button:focus-visible, .sn-ttl:focus-visible, .sn-rich:focus-visible { outline: 2px solid #202124; outline-offset: -2px; }
+  .sn-chip:focus-visible, .sn-foldall:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .sn-empty { margin: 14px 0 0; text-align: center; font-size: 13px; color: var(--dim); line-height: 1.6; }
+  @media (max-width: 600px) { .sn-pin { display: none; } }
+  /* STICKY-EDIT-CSS BEGIN — calendar.html 과 sticky.html 에 똑같이 들어 있음. 꾸민 글 칸(.se-rich)과 꾸미기 단추(.se-tool) */
+  .se-rich { overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; cursor: text; user-select: text; -webkit-user-select: text; }
+  .se-rich:empty::before { content: attr(data-ph); color: #5f6368; }
+  .se-rich ul { margin: 0; padding-left: 20px; }
+  .se-rich ul[data-chk] { list-style: none; padding-left: 0; }
+  .se-rich ul[data-chk] > li { position: relative; padding-left: 24px; }
+  .se-rich ul[data-chk] > li::before { content: "☐"; position: absolute; left: 3px; top: 0; font-size: 1.1em; cursor: pointer; }
+  .se-rich ul[data-chk] > li[data-done]::before { content: "☑"; }
+  .se-rich ul[data-chk] > li[data-done] { text-decoration: line-through; color: #5f6368; }
+  .se-tool { flex: none; height: 26px; min-width: 24px; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: #202124; font: inherit; font-size: 13px; line-height: 1; cursor: pointer; }
+  .se-tool:hover { background: rgba(0,0,0,0.12); }
+  .se-bold { font-weight: 800; }
+  .se-italic { font-style: italic; }
+  .se-underline { text-decoration: underline; }
+  .se-strikeThrough { text-decoration: line-through; font-size: 12px; }
+  /* STICKY-EDIT-CSS END */
 
   /* ---------- 대화상자 ---------- */
   .scrim { position: absolute; inset: 0; background: rgba(0,0,0,0.35); display: none; align-items: center; justify-content: center; z-index: 10; }
@@ -461,15 +495,16 @@
       </div>
       <div class="pane hidden" id="paneMemo">
         <div class="sn-head">
-          <h2>스티커 메모</h2><span class="cnt" id="snCount">0개</span>
+          <h2>메모</h2><span class="cnt" id="snCount">0개</span>
           <button class="btn primary" id="snNew" type="button">+ 새 메모</button>
         </div>
         <div class="sn-chips" id="snFilt" role="group" aria-label="보여 줄 메모">
           <button class="sn-chip on" type="button" data-snf="all" aria-pressed="true">전체 0</button>
           <button class="sn-chip" type="button" data-snf="pinned" aria-pressed="false">바탕화면에 붙인 것 0</button>
+          <button class="sn-foldall" id="snFoldAll" type="button" hidden>모두 접기</button>
         </div>
         <div class="sn-list" id="snList"></div>
-        <div class="statusbar">이 PC에만 저장돼요 · 쓰는 대로 바로 저장</div>
+        <div class="statusbar">이 PC에만 저장돼요 · 쓰는 대로 바로 저장 · 순서와 길이도 기억</div>
       </div>
     </aside>
   </div>
@@ -603,17 +638,28 @@ function MockAPI() {
       }
     });
   }
-  // 스티커 메모 (미리보기용 가상 예시)
+  // 메모 (미리보기용 가상 예시). 실제 프로그램처럼 꾸민 글(body_html)·순서·길이·접힘을 흉내 냄
   const noteAt = (minutesAgo) => { const d = new Date(Date.now() - minutesAgo * 60000);
     return `${ds(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.000`; };
+  const noteEsc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const noteHtml = (text) => String(text || "").split("\n").map((line) => `<div>${noteEsc(line) || "<br>"}</div>`).join("");
+  const noteText = (html) => {       // 꾸민 글 → 글자만 (실제 프로그램은 app/sticky_html.py 의 to_text)
+    const doc = new DOMParser().parseFromString(String(html || ""), "text/html"); const out = [];
+    doc.body.querySelectorAll("div, li").forEach((el) => {
+      if (el.querySelector("div, li")) return;
+      const mark = el.nodeName !== "LI" ? "" : !el.parentNode.hasAttribute("data-chk") ? "- " : el.hasAttribute("data-done") ? "[x] " : "[ ] ";
+      out.push(mark + el.textContent);
+    });
+    return out.length ? out.join("\n") : doc.body.textContent;
+  };
   let noteId = 5;
   let stickies = [
-    { id: 1, title: "12월 할 일", body: "- 세특 마무리\n- 기말고사 성적 확인\n- 방학 안내문 보내기", color: "yellow", pinned: true, updated_at: noteAt(3) },
-    { id: 2, title: "3반 학부모 상담", body: "목요일 오후 4시, 교실", color: "green", pinned: true, updated_at: noteAt(40) },
-    { id: 3, title: "", body: "교무실 프린터 토너 신청하기", color: "pink", pinned: true, updated_at: noteAt(60 * 24) },
-    { id: 4, title: "", body: "방학 중 직무연수 신청 기간 확인", color: "blue", pinned: false, updated_at: noteAt(60 * 24 * 4) },
-    { id: 5, title: "졸업앨범", body: "사진 파일 정리해서 보내기", color: "gray", pinned: false, updated_at: noteAt(60 * 24 * 6) },
-  ].map((n) => ({ x: null, y: null, w: null, h: null, created_at: n.updated_at, ...n }));
+    { id: 1, title: "12월 할 일", body_html: '<ul data-chk="1"><li data-done="1">세특 마무리</li><li>기말고사 성적 확인</li><li>방학 안내문 보내기</li></ul>', color: "yellow", pinned: true, updated_at: noteAt(3) },
+    { id: 2, title: "3반 학부모 상담", body_html: "<div><b>목요일 오후 4시</b>, 교실</div><div>준비: <u>성적표</u>, 출결 기록</div>", color: "green", pinned: true, updated_at: noteAt(40) },
+    { id: 3, title: "", body_html: "<div>교무실 프린터 토너 신청하기</div>", color: "pink", pinned: true, updated_at: noteAt(60 * 24) },
+    { id: 4, title: "", body_html: "<div>방학 중 직무연수 신청 기간 확인</div><div><s>1차 신청</s> 끝남</div>", color: "blue", pinned: false, folded: true, updated_at: noteAt(60 * 24 * 4) },
+    { id: 5, title: "졸업앨범", body_html: "<ul><li>사진 파일 정리해서 보내기</li><li>학급 단체 사진 날짜 정하기</li></ul>", color: "gray", pinned: false, list_h: 110, updated_at: noteAt(60 * 24 * 6) },
+  ].map((n, i) => ({ x: null, y: null, w: null, h: null, list_h: null, folded: false, sort_order: i, created_at: n.updated_at, body: noteText(n.body_html), ...n }));
   let stickyTrash = [];
   const noteMissing = { ok: false, error: "메모를 찾지 못했어요." };
   const noteOk = (n) => ({ ok: true, error: "", note: { ...n } });
@@ -682,22 +728,33 @@ function MockAPI() {
     set_done: async (i, d) => { feedItems.find((y) => y.id === i).done = d; return { ok: true }; },
     status: async () => ({ messenger: "감시 중", mail: "2분마다 확인", mail_last_check: "17:40", messenger_error: "", mail_error: "", ai_last_error: "", ai_model: "chatgpt_plan", open_count: feedItems.filter((x) => !x.done).length }),
     check_mail_now: async () => ({ ok: true }),
-    notes_list: async () => ({ ok: true, notes: stickies.slice()
-      .sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id - a.id).map((n) => ({ ...n })) }),
+    notes_list: async () => ({ ok: true, error: "", notes: stickies.slice()
+      .sort((a, b) => a.sort_order - b.sort_order || b.id - a.id).map((n) => ({ ...n })) }),
     note_create: async (data) => {
       const d = data || {}; const now = noteAt(0);
-      const n = { id: ++noteId, title: String(d.title || ""), body: String(d.body || ""), color: d.color || "yellow", pinned: !!d.pinned,
-        x: null, y: null, w: null, h: null, created_at: now, updated_at: now };
+      const html = typeof d.body_html === "string" ? d.body_html : noteHtml(d.body);
+      const n = { id: ++noteId, title: String(d.title || ""), body: noteText(html), body_html: html, color: d.color || "yellow", pinned: !!d.pinned,
+        x: null, y: null, w: null, h: null, list_h: null, folded: false,
+        sort_order: stickies.length ? Math.min(...stickies.map((x) => x.sort_order)) - 1 : 0, created_at: now, updated_at: now };   // 새 메모는 맨 위
       stickies.push(n); return noteOk(n);
     },
     note_update: async (i, changes) => {
       const n = stickies.find((x) => x.id === Number(i)); if (!n) return noteMissing;
+      const c = changes || {}; const has = (key) => Object.prototype.hasOwnProperty.call(c, key);
       let touched = false;
-      ["title", "body", "color"].forEach((key) => {
-        if (changes && typeof changes[key] === "string" && changes[key] !== n[key]) { n[key] = changes[key]; touched = true; } });
-      if (changes && Object.prototype.hasOwnProperty.call(changes, "pinned")) n.pinned = !!changes.pinned;   // 붙이기·떼기는 고친 시각을 안 바꿈
+      ["title", "color"].forEach((key) => { if (typeof c[key] === "string" && c[key] !== n[key]) { n[key] = c[key]; touched = true; } });
+      if (typeof c.body_html === "string") { if (c.body_html !== n.body_html) { n.body_html = c.body_html; n.body = noteText(c.body_html); touched = true; } }
+      else if (typeof c.body === "string" && c.body !== n.body) { n.body = c.body; n.body_html = noteHtml(c.body); touched = true; }
+      // 붙이기·떼기·접기·길이 조절은 고친 시각을 안 바꿈
+      if (has("pinned")) n.pinned = !!c.pinned;
+      if (has("folded")) n.folded = !!c.folded;
+      if (typeof c.list_h === "number") n.list_h = Math.max(40, Math.min(600, Math.round(c.list_h)));
       if (touched) n.updated_at = noteAt(0);
       return noteOk(n);
+    },
+    notes_reorder: async (ids) => {
+      (Array.isArray(ids) ? ids : []).forEach((v, j) => { const n = stickies.find((x) => x.id === Number(v)); if (n) n.sort_order = j + 1; });
+      return { ok: true, error: "", notes: (await self.notes_list()).notes };
     },
     note_delete: async (i) => {
       const n = stickies.find((x) => x.id === Number(i)); if (!n) return noteMissing;
@@ -1319,15 +1376,135 @@ function closeDialog2() {
   imp = null;
 }
 
-/* ===================== 스티커 메모 (메모 탭) =====================
-   목록은 여기서, 바탕화면에 붙인 메모 창은 sticky.html 이 그림. 글은 치는 대로 잠깐(0.5초) 모아 저장.
-   치고 있는 칸이 있으면 목록을 다시 그리지 않고 미뤄 둠 (한글 조합·커서가 끊기지 않게) */
-const STICKY_COLORS = [["yellow", "노랑", "#FFF2AB"], ["green", "초록", "#CBF1C4"], ["pink", "분홍", "#FFCCE5"],
-  ["purple", "보라", "#E7CFFF"], ["blue", "파랑", "#CDE9FF"], ["gray", "회색", "#E0E0E0"]];
-const stickyBg = (color) => (STICKY_COLORS.find((c) => c[0] === color) || STICKY_COLORS[0])[2];
-let stickyNotes = [], stickyFilter = "all", stickyOpenId = null, stickySeq = 0, stickyStale = false;
+/* ===================== 메모 (메모 탭) =====================
+   메모장처럼 쓰는 목록: 카드마다 제목·꾸민 글을 바로 고치고, 끌어서 순서를 바꾸고, 아래 손잡이로 길이를 조절하고, 접어 둘 수 있음.
+   바탕화면에 붙인 메모 창은 sticky.html 이 그림. 글은 치는 대로 잠깐(0.5초) 모아 저장.
+   치고 있는 칸이 있으면 그 카드는 다시 그리지 않음 (한글 조합·커서가 끊기지 않게) */
+/* STICKY-EDIT BEGIN — calendar.html 과 sticky.html 에 똑같이 들어 있음 (tests/test_sticky_notes.py 가 같은지 확인).
+   메모 글 꾸미기: 굵게·기울임·밑줄·취소선·글머리 목록·체크 칸. 글 칸은 contenteditable, 저장은 부르는 쪽이 innerHTML 을 보냄
+   (서버가 app/sticky_html.py 로 걸러 저장). 붙여 넣기·끌어 놓기는 글자만 받고, 화면에 넣는 글은 clean() 으로 한 번 더 거름. */
+const StickyEdit = (() => {
+  const TOOLS = [["bold", "굵게 (Ctrl+B)", "B"], ["italic", "기울임 (Ctrl+I)", "I"], ["underline", "밑줄 (Ctrl+U)", "U"],
+    ["strikeThrough", "취소선", "ab"], ["list", "글머리 목록", "☰"], ["check", "체크 칸", "☑"]];
+  const toolbarHtml = () => TOOLS.map(([kind, name, label]) =>
+    `<button class="se-tool se-${kind}" type="button" data-tool="${kind}" aria-label="${name}" title="${name}">${label}</button>`).join("");
+  // 화면에 넣기 전에 거름: 정해 둔 태그만 새로 만들어 남기고 속성은 체크 표시 둘뿐 (서버의 app/sticky_html.py 와 같은 규칙).
+  // 서버가 이미 거른 글이라 보통은 그대로지만, 아직 서버를 안 거친 글(방금 친 것)을 다시 그릴 때도 같은 규칙을 지키게 함
+  const KEEP = { B: "b", STRONG: "b", I: "i", EM: "i", U: "u", INS: "u", S: "s", STRIKE: "s", DEL: "s", DIV: "div", P: "div", BR: "br", UL: "ul", OL: "ul", LI: "li" };
+  const DROP = ["SCRIPT", "STYLE", "HEAD", "TITLE", "IFRAME", "OBJECT", "TEMPLATE", "NOSCRIPT", "TEXTAREA", "SELECT", "SVG", "MATH", "NOFRAMES", "AUDIO", "VIDEO", "CANVAS"];
+  function clean(html) {
+    const text = String(html || ""); if (!text) return "";
+    const doc = new DOMParser().parseFromString(text, "text/html");   // 따로 떨어진 문서라 여기서는 아무것도 실행되지 않음
+    const out = document.createElement("div");
+    const copy = (from, to) => from.childNodes.forEach((node) => {
+      if (node.nodeType === 3) { to.appendChild(document.createTextNode(node.nodeValue)); return; }
+      if (node.nodeType !== 1 || DROP.includes(node.nodeName.toUpperCase())) return;
+      const tag = KEEP[node.nodeName];
+      if (!tag) { copy(node, to); return; }            // 모르는 태그: 글자만 남김
+      const el = document.createElement(tag);
+      if (tag === "ul" && node.hasAttribute("data-chk")) el.setAttribute("data-chk", "1");
+      if (tag === "li" && node.hasAttribute("data-done")) el.setAttribute("data-done", "1");
+      to.appendChild(el); if (tag !== "br") copy(node, el);
+    });
+    copy(doc.body, out);
+    return out.innerHTML;
+  }
+  const up = (node, ed, tag) => { while (node && node !== ed) { if (node.nodeName === tag) return node; node = node.parentNode; } return null; };
+  const caretNode = (ed) => { const sel = window.getSelection(); return sel && sel.rangeCount && ed.contains(sel.anchorNode) ? sel.anchorNode : null; };
+  // 커서가 있는 목록. 빈 칸에서 막 만든 목록은 커서가 칸 자체에 걸려 있어 그 자리의 자식에서 찾음
+  function listAt(ed) {
+    const node = caretNode(ed); const found = up(node, ed, "UL");
+    if (found || !node || !node.childNodes || !node.childNodes.length) return found;
+    const child = node.childNodes[Math.min(window.getSelection().anchorOffset, node.childNodes.length - 1)];
+    if (!child || child.nodeType !== 1) return null;
+    return child.nodeName === "UL" ? child : child.querySelector("ul");
+  }
+  function focusEnd(ed) {            // 이 칸에 포커스를 주고, 커서가 이 칸에 없으면 맨 끝에 둠
+    if (document.activeElement !== ed) ed.focus({ preventScroll: true });
+    if (caretNode(ed)) return;
+    const range = document.createRange(); range.selectNodeContents(ed); range.collapse(false);
+    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+  }
+  // 한글을 조합하는 중에는 단추를 눌러도 포커스를 붙잡지 않음 → 브라우저가 조합을 먼저 끝낸 뒤 꾸밈이 적용됨
+  let composing = false;
+  document.addEventListener("compositionstart", (ev) => { composing = !!(ev.target && ev.target.closest && ev.target.closest(".se-rich")); });
+  document.addEventListener("compositionend", () => { composing = false; });
+  const hold = (ev) => { if (!composing) ev.preventDefault(); };   // 단추의 mousedown: 고른 글이 풀리지 않게
+  function exec(ed, kind) {          // 단추를 눌렀을 때
+    focusEnd(ed);
+    let list = listAt(ed);
+    if (kind === "list") {
+      if (list && list.hasAttribute("data-chk")) {             // 체크 칸 → 그냥 목록
+        list.removeAttribute("data-chk");
+        list.querySelectorAll("li[data-done]").forEach((li) => li.removeAttribute("data-done"));
+      } else document.execCommand("insertUnorderedList");
+    } else if (kind === "check") {
+      if (list && list.hasAttribute("data-chk")) document.execCommand("insertUnorderedList");   // 체크 칸 풀기
+      else {
+        if (!list) { document.execCommand("insertUnorderedList"); list = listAt(ed); }
+        if (list) list.setAttribute("data-chk", "1");
+      }
+    } else if (TOOLS.some((t) => t[0] === kind)) document.execCommand(kind);
+  }
+  function onInput(ed, ev) {         // 글을 친 뒤 (저장하기 전에 부름)
+    const type = ev ? ev.inputType : "";
+    if (type === "insertParagraph") {                          // 끝낸 줄에서 Enter: 새 줄은 안 끝낸 것으로
+      const li = up(caretNode(ed), ed, "LI"); if (li) li.removeAttribute("data-done");
+    }
+    if (type === "insertFromDrop" || type === "insertFromPaste") {   // 브라우저가 직접 넣은 것(메모 안에서 끌어 옮기기)은 바로 거름
+      const html = clean(ed.innerHTML); if (html !== ed.innerHTML) ed.innerHTML = html;
+    }
+    if (!(ev && ev.isComposing) && !ed.textContent && !ed.querySelector("li") && ed.querySelectorAll("br").length <= 1 && ed.innerHTML !== "") {
+      ed.innerHTML = "";             // 다 지우면 남는 빈 줄을 없앰 ('내용을 쓰세요'가 다시 보이게)
+    }
+  }
+  function onClick(ed, ev) {         // 체크 칸(줄 앞 네모)을 누르면 끝냄 표시를 바꿈. 바꿨으면 true
+    const li = ev.target && ev.target.closest ? ev.target.closest("li") : null;
+    if (!li || !ed.contains(li) || !li.parentNode || !li.parentNode.hasAttribute || !li.parentNode.hasAttribute("data-chk")) return false;
+    if (ev.clientX - li.getBoundingClientRect().left > 22) return false;
+    if (li.hasAttribute("data-done")) li.removeAttribute("data-done"); else li.setAttribute("data-done", "1");
+    return true;
+  }
+  function insertPlain(ev, data) {   // 붙여 넣기·끌어 놓기: 글자만
+    ev.preventDefault();
+    const text = data ? data.getData("text/plain") : "";
+    if (text) document.execCommand("insertText", false, text);
+  }
+  const onPaste = (ev) => insertPlain(ev, ev.clipboardData);
+  // 메모 안에서 고른 글을 끌어 옮기는 것은 그대로 두고(옮기기 — 끝난 뒤 onInput 이 거름), 밖에서 끌어 온 것은 글자로만 넣음.
+  // 메모 안에서 시작한 끌기인지는 끌기에 붙여 둔 표시로 앎
+  const OWN = "application/x-sticky-own";
+  document.addEventListener("dragstart", (ev) => {
+    const el = ev.target && (ev.target.nodeType === 1 ? ev.target : ev.target.parentNode);
+    if (el && el.closest && el.closest(".se-rich") && ev.dataTransfer) { try { ev.dataTransfer.setData(OWN, "1"); } catch (_) { /* 무시 */ } }
+  });
+  function onDrop(ed, ev) {
+    if (ev.dataTransfer && [...ev.dataTransfer.types].includes(OWN)) return;
+    const range = document.caretRangeFromPoint ? document.caretRangeFromPoint(ev.clientX, ev.clientY) : null;
+    if (range && ed.contains(range.startContainer)) {
+      ed.focus({ preventScroll: true });
+      const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+    } else focusEnd(ed);
+    insertPlain(ev, ev.dataTransfer);
+  }
+  return { toolbarHtml, clean, hold, exec, onInput, onClick, onPaste, onDrop };
+})();
+/* STICKY-EDIT END */
+
+// [이름, 보이는 이름, 바탕색, 윗줄 색]. 바탕색은 sticky.html · sticky_windows.py 와 같음
+const STICKY_COLORS = [["yellow", "노랑", "#FFF2AB", "#F2D25C"], ["green", "초록", "#CBF1C4", "#94DB8A"], ["pink", "분홍", "#FFCCE5", "#FF9DCB"],
+  ["purple", "보라", "#E7CFFF", "#CFA6F7"], ["blue", "파랑", "#CDE9FF", "#93CCF5"], ["gray", "회색", "#E0E0E0", "#BDBDBD"]];
+const stickyColor = (color) => STICKY_COLORS.find((c) => c[0] === color) || STICKY_COLORS[0];
+const STICKY_H_MIN = 40, STICKY_H_MAX = 600;   // 글 칸 높이 범위 (storage.py 의 STICKY_LIST_H_MIN·MAX 와 같음)
+let stickyNotes = [], stickyFilter = "all", stickySeq = 0, stickyLoadSeq = 0, stickyStale = false;
+let stickyDrag = null, stickySizing = null;    // 끌어서 순서 옮기는 중 / 길이 조절하는 중
+let stickyOrderJob = Promise.resolve();        // 순서 저장은 한 번에 하나씩 (나중에 정한 순서가 남게)
+const stickyMore = new Set();                  // '…'(더 보기) 줄을 펼쳐 둔 메모
 const stickyTimers = {}, stickyPending = {};   // 메모 번호 → 저장 타이머 / 아직 안 보낸 바뀐 칸
 const stickySending = {};                      // 메모 번호 → 보내는 중인 저장 (메모마다 한 번에 하나씩)
+const stickyInFlight = {};                     // 메모 번호 → 지금 보내고 있는 바뀐 칸 (응답이 오기 전에 받은 목록이 옛 글로 덮지 않게)
+// 아직 서버에 닿지 않은 내 변경 (보내는 중 + 안 보낸 것). 서버에서 받은 메모 위에 덮어 씀
+const stickyMine = (id) => ({ ...(stickyInFlight[id] || {}), ...(stickyPending[id] || {}) });
 const stickyGone = new Set(), stickyFailed = new Set();   // 지우는 중이거나 지운 메모 / 저장에 실패한 메모
 
 function stickyWhen(value) {
@@ -1342,8 +1519,18 @@ function stickyWhen(value) {
   return `${d.getFullYear() === now.getFullYear() ? "" : d.getFullYear() + "년 "}${d.getMonth() + 1}월 ${d.getDate()}일`;
 }
 const stickyFind = (id) => stickyNotes.find((n) => n.id === id);
+const stickyShown = () => (stickyFilter === "pinned" ? stickyNotes.filter((n) => n.pinned) : stickyNotes);
+const stickyCard = (id) => $("snList").querySelector(`[data-note="${Number(id)}"]`);
 // 메모 글 칸에서 치는 중인지 (다른 창에 가 있으면 포커스가 남아 있어도 치는 중이 아님)
 const stickyTyping = () => { const a = document.activeElement; return !!(document.hasFocus() && a && a.dataset && (a.dataset.k === "title" || a.dataset.k === "body") && $("snList").contains(a)); };
+// 접어 둔 메모에 제목이 없으면 내용 첫 줄을 흐리게 보여 줌 (무슨 메모인지 알아보게)
+function stickyFirstLine(html) {
+  const doc = new DOMParser().parseFromString(String(html || ""), "text/html");
+  for (const el of doc.body.querySelectorAll("div, li")) {
+    const text = el.textContent.trim(); if (text && !el.querySelector("div, li")) return text.slice(0, 40);
+  }
+  return doc.body.textContent.trim().slice(0, 40);
+}
 
 async function stickyCall(run, failMessage) {
   let r;
@@ -1355,85 +1542,152 @@ async function stickyCall(run, failMessage) {
 
 // 메모 탭을 그림 (옆 칸을 다시 그릴 때·다른 창에서 메모가 바뀌었을 때). 글을 치는 중이면 미뤘다가 칸에서 나올 때 그림
 async function renderStickyNotes(force) {
-  if (!force && stickyTyping()) { stickyStale = true; return; }
+  if (stickyDrag || stickySizing || (!force && stickyTyping())) { stickyStale = true; return; }
   stickyStale = false;
-  const seq = ++stickySeq;
+  const seq = ++stickySeq; stickyLoadSeq = seq;
   let rows;
   try { const r = await api.notes_list(); rows = (r && r.notes) || []; }
   catch (ex) { if (seq === stickySeq) $("snList").innerHTML = `<div class="err">${esc(String(ex.message || ex))}</div>`; return; }
-  if (seq !== stickySeq) return;
-  if (stickyOpenId !== null && stickyNotes.length) {
-    // 펼쳐 놓은 메모가 있으면 카드가 자리를 옮기지 않게: 있던 메모는 지금 순서 그대로, 새 메모만 맨 위
-    const order = new Map(stickyNotes.map((n, i) => [n.id, i]));
-    rows = rows.map((n, i) => [n, order.has(n.id) ? order.get(n.id) : i - rows.length]).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
+  if (seq !== stickySeq) {
+    // 읽는 사이에 여기서 저장·순서 바꾸기·만들기·지우기를 했으면 이 목록은 낡았을 수 있음 → 버리고 다시 읽음
+    // (더 새로 읽기 시작한 것이 있으면 그쪽에 맡김)
+    if (stickyLoadSeq === seq) renderStickyNotes(force);
+    return;
   }
+  if (stickyDrag || stickySizing) { stickyStale = true; return; }
+  stickyApply(rows);
+}
+function stickyApply(rows) {
   // 저장에 실패했는데 목록에도 없는 메모(다른 곳에서 지움)는 못 보낸 글을 더 붙들지 않음
   [...stickyFailed].forEach((id) => { if (!rows.some((n) => n.id === id)) stickyDrop(id); });
-  rows.forEach((n) => { if (stickyPending[n.id]) Object.assign(n, stickyPending[n.id]); });   // 아직 안 보낸 글은 화면 것이 최신
+  rows.forEach((n) => Object.assign(n, stickyMine(n.id)));   // 아직 서버에 닿지 않은 글은 화면 것이 최신
   stickyNotes = rows;
-  if (stickyOpenId !== null && !stickyFind(stickyOpenId)) stickyOpenId = null;
+  [...stickyMore].forEach((id) => { if (!stickyFind(id)) stickyMore.delete(id); });
   drawStickyNotes();
 }
 
 function stickyCardHtml(n) {
-  const open = n.id === stickyOpenId; const title = String(n.title || ""); const body = String(n.body || "");
-  const hasTitle = !!title.trim(); const hasBody = !!body.trim();
-  return `<div class="sn-card" data-note="${Number(n.id)}" style="background:${stickyBg(n.color)}">
-    <button class="sn-top" type="button" data-k="top" aria-expanded="${open}">
-      <span class="sn-meta"><span class="when">${esc(stickyWhen(n.updated_at))}</span>${n.pinned ? '<span class="pin">바탕화면에 붙음</span>' : ""}<span class="tog">${open ? "접기" : "펼치기"}</span></span>
-      ${!open && hasTitle ? `<span class="sn-title">${esc(title)}</span>` : ""}
-      ${!open && (hasBody || !hasTitle) ? `<span class="sn-body ${hasBody ? "" : "blank"}">${hasBody ? esc(body.trim()) : "빈 메모"}</span>` : ""}
-    </button>
-    ${open ? `<div class="sn-edit">
-      <input type="text" data-k="title" aria-label="메모 제목" maxlength="200" placeholder="제목 (안 써도 돼요)" value="${esc(title)}">
-      <textarea data-k="body" aria-label="메모 내용" placeholder="내용을 쓰세요">${esc(body)}</textarea>
-      <div class="sn-colors" role="group" aria-label="메모 색"><span class="lab">색</span>${STICKY_COLORS.map(([id, name, bg]) =>
-        `<button class="sn-color" type="button" data-k="c-${id}" data-color="${id}" aria-label="${name}" aria-pressed="${n.color === id}" style="background:${bg}"></button>`).join("")}</div>
-      <div class="sn-acts"><button class="sn-pinbtn" type="button" data-k="pin">${n.pinned ? "바탕화면에서 떼기" : "바탕화면에 붙이기"}</button>
-        <button class="sn-del" type="button" data-k="del">지우기</button></div>
-    </div>` : ""}
-  </div>`;
+  const [, , bg, head] = stickyColor(n.color);
+  const id = Number(n.id); const folded = !!n.folded; const more = stickyMore.has(id);
+  const height = Number(n.list_h) > 0 ? ` style="height:${Math.round(Number(n.list_h))}px;max-height:none"` : "";
+  const hint = (folded && stickyFirstLine(n.body_html)) || "제목 없음";
+  const head1 = `<div class="sn-bar" style="background:${head}">
+      <button class="sn-ib sn-grip" type="button" data-k="grip" aria-label="끌어서 순서 옮기기 (화살표 위·아래 키도 됨)" title="끌어서 순서 옮기기">⋮⋮</button>
+      <input class="sn-ttl" type="text" data-k="title" aria-label="메모 제목" maxlength="200" placeholder="${esc(hint)}" value="${esc(String(n.title || ""))}">
+      ${n.pinned ? '<span class="sn-pin" title="바탕화면에 붙어 있음">붙음</span>' : ""}
+      <span class="sn-mv"><button class="sn-ib" type="button" data-k="up" aria-label="한 칸 위로" title="한 칸 위로">▲</button><button class="sn-ib" type="button" data-k="down" aria-label="한 칸 아래로" title="한 칸 아래로">▼</button></span>
+      <button class="sn-ib sn-fold" type="button" data-k="fold" aria-expanded="${!folded}">${folded ? "펼치기" : "접기"}</button>
+    </div>`;
+  if (folded) return `<section class="sn-card" data-note="${id}" style="background:${bg}">${head1}</section>`;
+  return `<section class="sn-card" data-note="${id}" style="background:${bg}">${head1}
+    <div class="sn-rich se-rich" data-k="body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="메모 내용" data-ph="내용을 쓰세요" spellcheck="false"${height}>${StickyEdit.clean(n.body_html)}</div>
+    <div class="sn-tools" role="toolbar" aria-label="글자 꾸미기">${StickyEdit.toolbarHtml()}
+      <span class="sn-dots" role="group" aria-label="메모 색">${STICKY_COLORS.map(([color, name, , dot]) =>
+        `<button class="sn-color" type="button" data-k="c-${color}" data-color="${color}" aria-label="${name}" title="${name}" aria-pressed="${n.color === color}" style="background:${dot}"></button>`).join("")}
+        <button class="sn-ib sn-morebtn" type="button" data-k="more" aria-label="더 보기" title="더 보기 (바탕화면에 붙이기·지우기)" aria-expanded="${more}">…</button></span>
+    </div>
+    <div class="sn-more"${more ? "" : " hidden"}><span class="when">${esc(stickyWhen(n.updated_at))}</span>
+      <button class="sn-pinbtn" type="button" data-k="pin">${n.pinned ? "바탕화면에서 떼기" : "바탕화면에 붙이기"}</button>
+      <button class="sn-del" type="button" data-k="del">지우기</button></div>
+    <button class="sn-size" type="button" data-k="size" aria-label="끌어서 길이 조절 (화살표 위·아래 키도 됨)" title="끌어서 길이 조절"><i></i></button>
+  </section>`;
+}
+function stickyCardEl(n) {
+  const holder = document.createElement("template"); holder.innerHTML = stickyCardHtml(n).trim();
+  return holder.content.firstElementChild;
 }
 
 function drawStickyNotes() {
   const list = $("snList");
-  // 다시 그려도 쓰던 자리(칸·커서·글)는 그대로. 치던 글은 이 창을 쓰는 중일 때만 그대로 둠 (다른 창에 가 있으면 새로 받은 글이 맞음)
-  const act = document.activeElement; let keep = null;
-  if (act && act.dataset && act.dataset.k && list.contains(act)) {
+  stickyStopGestures();
+  // 치고 있는 카드는 그대로 두고(커서·한글 조합이 끊기지 않게) 나머지만 새로 그림. 단추에 있던 포커스와 글 칸의 스크롤 자리도 되돌림
+  const act = document.activeElement; let keepEl = null, keepK = "", again = null;
+  if (act && act.dataset && list.contains(act)) {
     const card = act.closest("[data-note]");
-    keep = { id: card ? Number(card.dataset.note) : 0, k: act.dataset.k };
-    if (act.dataset.k === "title" || act.dataset.k === "body") {
-      Object.assign(keep, { a: act.selectionStart, b: act.selectionEnd, top: act.scrollTop });
-      if (document.hasFocus()) keep.value = act.value;
-    }
+    if (card && stickyTyping()) { keepEl = card; keepK = act.dataset.k; }
+    else if (card && act.dataset.k) again = { id: Number(card.dataset.note), k: act.dataset.k };
   }
-  const pinned = stickyNotes.filter((n) => n.pinned);
-  const shown = stickyFilter === "pinned" ? pinned : stickyNotes;
+  const scrolls = {};
+  list.querySelectorAll("[data-note] .sn-rich").forEach((el) => { scrolls[el.closest("[data-note]").dataset.note] = el.scrollTop; });
+  const shown = stickyShown();
+  const keepId = keepEl ? Number(keepEl.dataset.note) : 0;
+  if (keepEl && !shown.some((n) => n.id === keepId)) keepEl = null;
+  [...list.children].forEach((el) => { if (el !== keepEl) el.remove(); });
+  let passed = false;
+  shown.forEach((n) => {
+    if (keepEl && n.id === keepId) { passed = true; stickyPatchCard(n); stickySyncKept(keepEl, n, keepK); return; }
+    const el = stickyCardEl(n);
+    if (keepEl && !passed) list.insertBefore(el, keepEl); else list.appendChild(el);
+  });
+  if (!shown.length) {
+    list.innerHTML = `<p class="sn-empty">${stickyFilter === "pinned" ? "바탕화면에 붙인 메모가 없어요.<br>메모의 '…'를 눌러 '바탕화면에 붙이기'를 누르세요." : "아직 메모가 없어요.<br>'+ 새 메모'를 눌러 써 보세요."}</p>`;
+  }
+  list.querySelectorAll("[data-note] .sn-rich").forEach((el) => { const top = scrolls[el.closest("[data-note]").dataset.note]; if (top) el.scrollTop = top; });
+  stickyRefresh();
+  if (again) {
+    let el = list.querySelector(`[data-note="${again.id}"] [data-k="${again.k}"]`);
+    if (el && el.disabled) el = list.querySelector(`[data-note="${again.id}"] [data-k="grip"]`);   // 맨 위·맨 아래에 닿아 ▲▼ 가 꺼졌으면 손잡이로
+    if (el) el.focus({ preventScroll: true });
+  }
+}
+// 치고 있어서 그대로 둔 카드: 치지 않는 쪽 칸(제목 또는 내용)과 길이는 새로 받은 값으로 맞춤.
+// 안 맞추면 다른 창(바탕화면 메모 창)에서 고친 글이 옛 글인 채 남았다가, 나중에 그 칸을 건드릴 때 옛 글로 덮임
+function stickySyncKept(card, n, typingK) {
+  const mine = stickyMine(n.id); const has = (key) => Object.prototype.hasOwnProperty.call(mine, key);
+  const title = card.querySelector('[data-k="title"]'); const ed = card.querySelector('[data-k="body"]');
+  if (typingK !== "title" && title && !has("title") && title.value !== String(n.title || "")) title.value = String(n.title || "");
+  if (!ed) return;
+  if (typingK !== "body" && !has("body_html")) { const html = StickyEdit.clean(n.body_html); if (ed.innerHTML !== html) ed.innerHTML = html; }
+  if (!has("list_h") && Number(n.list_h) > 0 && ed.offsetHeight !== Math.round(Number(n.list_h))) stickySizeSet(ed, Number(n.list_h));
+}
+// 개수·걸러 보기 단추·'모두 접기' 글자·맨 위/맨 아래 카드의 ▲▼ 를 맞춤
+function stickyRefresh() {
+  const pinned = stickyNotes.filter((n) => n.pinned).length;
   $("snCount").textContent = `${stickyNotes.length}개`;
   document.querySelectorAll("#snFilt [data-snf]").forEach((chip) => {
     const on = chip.dataset.snf === stickyFilter;
     chip.classList.toggle("on", on); chip.setAttribute("aria-pressed", String(on));
-    chip.textContent = chip.dataset.snf === "pinned" ? `바탕화면에 붙인 것 ${pinned.length}` : `전체 ${stickyNotes.length}`;
+    chip.textContent = chip.dataset.snf === "pinned" ? `바탕화면에 붙인 것 ${pinned}` : `전체 ${stickyNotes.length}`;
   });
-  list.innerHTML = shown.length ? shown.map(stickyCardHtml).join("")
-    : `<p class="sn-empty">${stickyFilter === "pinned" ? "바탕화면에 붙인 메모가 없어요.<br>메모를 펼쳐 '바탕화면에 붙이기'를 누르세요." : "아직 메모가 없어요.<br>'+ 새 메모'를 눌러 써 보세요."}</p>`;
-  if (keep) {
-    const el = list.querySelector(`[data-note="${keep.id}"] [data-k="${keep.k}"]`);
-    if (el) {
-      if (keep.value !== undefined) el.value = keep.value;
-      el.focus({ preventScroll: true });
-      if (keep.a !== undefined) { try { el.setSelectionRange(keep.a, keep.b); el.scrollTop = keep.top; } catch (_) { /* 무시 */ } }
-    }
+  const shown = stickyShown();                   // '모두 접기'는 지금 보이는 메모만 다룸
+  const all = $("snFoldAll"); all.hidden = !shown.length;
+  all.textContent = shown.some((n) => !n.folded) ? "모두 접기" : "모두 펼치기";
+  const cards = [...$("snList").querySelectorAll("[data-note]")];
+  cards.forEach((card, i) => {
+    card.querySelector('[data-k="up"]').disabled = i === 0;
+    card.querySelector('[data-k="down"]').disabled = i === cards.length - 1;
+  });
+}
+// 카드에서 색·붙임 표시·고친 때만 고침 (글 칸을 새로 그리지 않음 — 한글 조합이 끊기지 않게)
+function stickyPatchCard(n) {
+  const card = stickyCard(n.id); if (!card) return;
+  const [, , bg, head] = stickyColor(n.color);
+  card.style.background = bg;
+  const bar = card.querySelector(".sn-bar"); bar.style.background = head;
+  card.querySelectorAll(".sn-color").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.color === n.color)));
+  const pinBtn = card.querySelector('[data-k="pin"]'); if (pinBtn) pinBtn.textContent = n.pinned ? "바탕화면에서 떼기" : "바탕화면에 붙이기";
+  const when = card.querySelector(".when"); if (when) when.textContent = stickyWhen(n.updated_at);
+  const mark = bar.querySelector(".sn-pin");
+  if (mark && !n.pinned) mark.remove();
+  else if (!mark && n.pinned) {
+    const span = document.createElement("span"); span.className = "sn-pin"; span.title = "바탕화면에 붙어 있음"; span.textContent = "붙음";
+    bar.insertBefore(span, bar.querySelector(".sn-mv"));
   }
 }
+function stickyRedrawCard(id) {          // 카드 하나만 새로 그림 (접기·펼치기)
+  const old = stickyCard(id); const n = stickyFind(id); if (!old || !n) return;
+  const act = document.activeElement; const k = act && act.dataset && old.contains(act) ? act.dataset.k : "";
+  const el = stickyCardEl(n); old.replaceWith(el);
+  const again = k ? el.querySelector(`[data-k="${k}"]`) : null; if (again) again.focus({ preventScroll: true });
+}
 
-function stickyQueue(id, changes) {      // 글 저장을 잠깐 모음
+function stickyQueue(id, changes) {      // 저장을 잠깐 모음 (글·접힘·길이)
   stickyPending[id] = { ...(stickyPending[id] || {}), ...changes };
   const n = stickyFind(id); if (n) Object.assign(n, changes);
   clearTimeout(stickyTimers[id]);
   stickyTimers[id] = setTimeout(() => stickyFlush(id), 500);
 }
-// 모아 둔 글을 지금 저장. 보내는 중인 것과 그 사이에 더 친 것까지 다 보낸 뒤에 끝남 (true = 남은 것 없이 저장됨)
+// 모아 둔 것을 지금 저장. 보내는 중인 것과 그 사이에 더 친 것까지 다 보낸 뒤에 끝남 (true = 남은 것 없이 저장됨)
 function stickyFlush(id) {
   clearTimeout(stickyTimers[id]); delete stickyTimers[id];
   if (!stickySending[id]) {
@@ -1447,18 +1701,20 @@ async function stickySendAll(id) {       // 앞 저장이 끝난 뒤에 다음 �
   try {
     while (ok && stickyPending[id]) {
       const changes = stickyPending[id]; delete stickyPending[id];
+      stickyInFlight[id] = changes;
       let r;
       try { r = await api.note_update(id, changes); } catch (ex) { r = { ok: false, error: String(ex.message || ex) }; }
+      delete stickyInFlight[id];
       ok = !!(r && r.ok);
       if (ok) {
-        stickyFailed.delete(id);
+        stickyFailed.delete(id); stickySeq++;              // 이 저장보다 먼저 읽기 시작한 목록은 버림
         const n = stickyFind(id);
         if (n && r.note) {
-          n.updated_at = r.note.updated_at;
-          const when = $("snList").querySelector(`[data-note="${id}"] .when`); if (when) when.textContent = stickyWhen(n.updated_at);
+          Object.assign(n, r.note, stickyPending[id] || {});   // 서버가 거른 글로 맞춤 (그 사이에 더 친 것은 그대로)
+          const card = stickyCard(id); const when = card && card.querySelector(".when"); if (when) when.textContent = stickyWhen(n.updated_at);
         }
       } else if (!stickyGone.has(id)) {    // 지우는 중·지운 메모의 늦은 저장 실패는 알리지 않음 ('되돌리기' 알림을 덮지 않게)
-        stickyPending[id] = { ...changes, ...(stickyPending[id] || {}) };   // 못 보낸 글은 남겨 두었다가 다음에 다시 보냄
+        stickyPending[id] = { ...changes, ...(stickyPending[id] || {}) };   // 못 보낸 것은 남겨 두었다가 다음에 다시 보냄
         stickyFailed.add(id);
         toast((r && r.error) || "메모를 저장하지 못했어요.");
       }
@@ -1469,42 +1725,47 @@ async function stickySendAll(id) {       // 앞 저장이 끝난 뒤에 다음 �
 }
 const stickyFlushAll = () => { Object.keys(stickyPending).forEach((id) => stickyFlush(Number(id))); };
 function stickyDrop(id) { clearTimeout(stickyTimers[id]); delete stickyTimers[id]; delete stickyPending[id]; stickyFailed.delete(id); }
-// 카드에서 색·붙임 표시만 고침 (글 칸을 새로 그리지 않음 — 한글 조합이 끊기지 않게)
-function stickyPatchCard(n) {
-  const card = $("snList").querySelector(`[data-note="${Number(n.id)}"]`); if (!card) return;
-  card.style.background = stickyBg(n.color);
-  card.querySelectorAll(".sn-color").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.color === n.color)));
-  const pinBtn = card.querySelector('[data-k="pin"]'); if (pinBtn) pinBtn.textContent = n.pinned ? "바탕화면에서 떼기" : "바탕화면에 붙이기";
-  const meta = card.querySelector(".sn-meta"); const mark = meta && meta.querySelector(".pin");
-  if (mark && !n.pinned) mark.remove();
-  else if (meta && !mark && n.pinned) {
-    const span = document.createElement("span"); span.className = "pin"; span.textContent = "바탕화면에 붙음";
-    meta.insertBefore(span, meta.querySelector(".tog"));
-  }
-}
+// 손잡이를 끄는 중에 목록을 새로 그리게 되면 끌기를 먼저 끝냄 (손잡이가 사라지면 놓는 신호를 못 받아 끌기 상태가 남음)
+function stickyStopGestures() { if (stickyDrag) stickyDragEnd(null, false); if (stickySizing) stickySizeEnd(null); }
 
 async function stickyNew() {
   const r = await stickyCall(() => api.note_create({}), "메모를 만들지 못했어요.");
   if (!r || !r.note) return;
-  if (stickyOpenId !== null) stickyFlush(stickyOpenId);
-  stickyNotes = [r.note, ...stickyNotes.filter((n) => n.id !== r.note.id)];
-  stickyFilter = "all"; stickyOpenId = r.note.id;
+  stickySeq++;
+  stickyNotes = [r.note, ...stickyNotes.filter((n) => n.id !== r.note.id)];   // 새 메모는 맨 위
+  stickyFilter = "all";
   drawStickyNotes();
-  const area = $("snList").querySelector(`[data-note="${r.note.id}"] [data-k="body"]`);
-  if (area) { area.focus(); area.closest("[data-note]").scrollIntoView({ block: "nearest" }); }
+  const card = stickyCard(r.note.id); const first = card && card.querySelector('[data-k="title"]');
+  if (first) { first.focus(); card.scrollIntoView({ block: "nearest" }); }
 }
-function stickyToggle(id) {
-  if (stickyOpenId !== null) stickyFlush(stickyOpenId);
-  stickyOpenId = stickyOpenId === id ? null : id;
+function stickyFold(id, folded) {        // 접기·펼치기 (folded 를 안 주면 뒤집음)
+  const n = stickyFind(id); if (!n) return;
+  const want = folded === undefined ? !n.folded : !!folded;
+  if (!!n.folded === want) return;
+  stickyQueue(id, { folded: want }); stickyFlush(id);     // 쓰던 글과 함께 바로 저장
+  stickyRedrawCard(id); stickyRefresh();
+}
+function stickyFoldAll() {
+  const shown = stickyShown(); const want = shown.some((n) => !n.folded);
+  shown.forEach((n) => { if (!!n.folded !== want) { stickyQueue(n.id, { folded: want }); stickyFlush(n.id); } });
   drawStickyNotes();
+}
+function stickyToggleMore(id) {
+  const card = stickyCard(id); const row = card && card.querySelector(".sn-more"); if (!row) return;
+  const on = !stickyMore.has(id);
+  if (on) stickyMore.add(id); else stickyMore.delete(id);
+  row.hidden = !on;
+  card.querySelector('[data-k="more"]').setAttribute("aria-expanded", String(on));
 }
 async function stickySet(id, changes, doneMessage) {   // 색·붙이기처럼 바로 저장하는 것
   await stickyFlush(id);
   const r = await stickyCall(() => api.note_update(id, changes), "메모를 바꾸지 못했어요.");
   if (!r) { renderStickyNotes(); return; }
-  const n = stickyFind(id); if (n && r.note) Object.assign(n, r.note, stickyPending[id] || {});
-  // 그 사이에 글 칸으로 돌아가 치는 중이면 목록을 통째로 다시 그리지 않고 표시만 고침 (나머지는 칸에서 나올 때)
-  if (stickyTyping()) { if (n) stickyPatchCard(n); stickyStale = true; }
+  stickySeq++;
+  const n = stickyFind(id); if (n && r.note) Object.assign(n, r.note, stickyMine(id));
+  // 표시만 고침. '붙인 것'만 보는 중에 뗐으면 목록에서 빠져야 하니 다시 그림 (글을 치는 중이면 칸에서 나올 때)
+  if (stickyFilter !== "pinned") { if (n) stickyPatchCard(n); stickyRefresh(); }
+  else if (stickyTyping() || stickyDrag || stickySizing) { if (n) stickyPatchCard(n); stickyRefresh(); stickyStale = true; }
   else drawStickyNotes();
   if (doneMessage) toast(doneMessage);
 }
@@ -1514,9 +1775,8 @@ async function stickyDelete(id) {
   await stickyFlush(id);                   // 쓰던 글까지 저장해 두어야 되살렸을 때 그대로 있음 (실패해도 지우기는 계속)
   const r = await stickyCall(() => api.note_delete(id), "메모를 지우지 못했어요.");
   if (!r) { stickyGone.delete(id); renderStickyNotes(true); return; }
-  stickyDrop(id);
+  stickyDrop(id); stickyMore.delete(id); stickySeq++;
   stickyNotes = stickyNotes.filter((n) => n.id !== id);
-  if (stickyOpenId === id) stickyOpenId = null;
   drawStickyNotes();
   toastUndo("메모를 지웠어요.", async () => {
     stickyGone.delete(id);
@@ -1524,16 +1784,125 @@ async function stickyDelete(id) {
   });
 }
 
+// 보이는 메모의 새 순서를 전체 순서에 끼워 넣고 저장 ('붙인 것'만 보는 중이면 그 메모들이 있던 자리끼리만 바뀜)
+function stickyReorder(shownIds) {
+  const byId = new Map(stickyNotes.map((n) => [n.id, n]));
+  const ids = [...new Set(shownIds)].filter((id) => byId.has(id));     // 없는 번호·겹친 번호는 뺌 (자리와 짝이 어긋나지 않게)
+  const slots = []; stickyNotes.forEach((n, i) => { if (ids.includes(n.id)) slots.push(i); });
+  const next = stickyNotes.slice();
+  ids.forEach((id, j) => { next[slots[j]] = byId.get(id); });
+  stickyNotes = next; stickySeq++;
+  drawStickyNotes();
+  const order = stickyNotes.map((n) => n.id);
+  stickyOrderJob = stickyOrderJob.then(async () => {
+    const r = await stickyCall(() => api.notes_reorder(order), "순서를 저장하지 못했어요.");
+    stickySeq++;
+    if (!r) renderStickyNotes(true);
+  });
+}
+function stickyMove(id, step) {          // ▲▼·화살표 키: 한 칸 옮김
+  const ids = stickyShown().map((n) => n.id); const from = ids.indexOf(id); const to = from + step;
+  if (from < 0 || to < 0 || to >= ids.length) return;
+  ids.splice(from, 1); ids.splice(to, 0, id);
+  stickyReorder(ids);
+}
+
+// 손잡이(⋮⋮)를 끌어서 순서 옮기기: 끄는 카드는 손을 따라오고, 지나친 카드들은 자리를 비켜 줌. 놓으면 그 자리로 저장
+function stickyDragStart(ev, grip) {
+  const list = $("snList"); const el = grip.closest("[data-note]");
+  const cards = [...list.querySelectorAll("[data-note]")];
+  if (!el || cards.length < 2 || stickyDrag || stickySizing || (ev.button !== undefined && ev.button > 0)) return;
+  ev.preventDefault();
+  const act = document.activeElement; if (act && list.contains(act)) act.blur();   // 쓰던 글은 저장하고 시작
+  const from = cards.indexOf(el);
+  stickyDrag = { grip, pid: ev.pointerId, y0: ev.clientY, scroll0: $("side").scrollTop, from, to: from,
+    gap: cards[1].offsetTop - cards[0].offsetTop - cards[0].offsetHeight,
+    cards: cards.map((c) => ({ el: c, top: c.offsetTop, h: c.offsetHeight })) };
+  try { grip.setPointerCapture(ev.pointerId); } catch (_) { /* 무시 */ }
+  cards.forEach((c) => c.classList.add(c === el ? "drag" : "shift"));
+}
+function stickyDragMove(ev) {
+  const d = stickyDrag; if (!d || ev.pointerId !== d.pid) return;
+  const side = $("side"); const box = side.getBoundingClientRect();
+  if (ev.clientY < box.top + 36) side.scrollTop -= 14; else if (ev.clientY > box.bottom - 36) side.scrollTop += 14;   // 가장자리에서는 조금씩 넘김
+  const dy = ev.clientY - d.y0 + (side.scrollTop - d.scroll0);
+  const me = d.cards[d.from]; const top = me.top + dy, bottom = top + me.h;
+  // 가는 쪽 모서리가 상대 카드의 가운데를 넘으면 자리를 바꿈 (긴 카드도 조금만 끌면 옮겨짐)
+  let to = d.from;
+  for (let i = d.from - 1; i >= 0 && top < d.cards[i].top + d.cards[i].h / 2; i--) to = i;
+  for (let i = d.from + 1; i < d.cards.length && bottom > d.cards[i].top + d.cards[i].h / 2; i++) to = i;
+  d.to = to; const step = me.h + d.gap;
+  d.cards.forEach((c, i) => {
+    const shift = i === d.from ? dy : (i > d.from && i <= to) ? -step : (i < d.from && i >= to) ? step : 0;
+    c.el.style.transform = shift ? `translateY(${shift}px)` : "";
+  });
+}
+function stickyDragEnd(ev, commit) {
+  const d = stickyDrag; if (!d || (ev && ev.pointerId !== d.pid)) return;
+  stickyDrag = null;
+  try { d.grip.releasePointerCapture(d.pid); } catch (_) { /* 무시 */ }
+  d.cards.forEach((c) => { c.el.classList.remove("drag", "shift"); c.el.style.transform = ""; });
+  if (commit && d.to !== d.from) {
+    const ids = d.cards.map((c) => Number(c.el.dataset.note)); const [moved] = ids.splice(d.from, 1); ids.splice(d.to, 0, moved);
+    stickyReorder(ids);
+  }
+  if (stickyStale) renderStickyNotes();
+}
+// 카드 아래 손잡이를 끌어서 글 칸 길이 조절
+function stickySizeSet(ed, height) {
+  const h = Math.max(STICKY_H_MIN, Math.min(STICKY_H_MAX, Math.round(height)));
+  ed.style.height = `${h}px`; ed.style.maxHeight = "none";
+  return h;
+}
+function stickySizeStart(ev, bar) {
+  const card = bar.closest("[data-note]"); const ed = card && card.querySelector('[data-k="body"]');
+  if (!ed || stickyDrag || stickySizing || (ev.button !== undefined && ev.button > 0)) return;
+  ev.preventDefault();
+  stickySizing = { bar, ed, id: Number(card.dataset.note), pid: ev.pointerId, y0: ev.clientY, h0: ed.offsetHeight, h: 0 };
+  try { bar.setPointerCapture(ev.pointerId); } catch (_) { /* 무시 */ }
+}
+function stickySizeMove(ev) {
+  const s = stickySizing; if (!s || ev.pointerId !== s.pid) return;
+  if (!s.h && Math.abs(ev.clientY - s.y0) < 3) return;      // 그냥 누른 것은 길이를 안 바꿈
+  s.h = stickySizeSet(s.ed, s.h0 + ev.clientY - s.y0);
+}
+function stickySizeEnd(ev) {
+  const s = stickySizing; if (!s || (ev && ev.pointerId !== s.pid)) return;
+  stickySizing = null;
+  try { s.bar.releasePointerCapture(s.pid); } catch (_) { /* 무시 */ }
+  if (s.h && stickyFind(s.id)) { stickyQueue(s.id, { list_h: s.h }); stickyFlush(s.id); }
+  if (stickyStale) renderStickyNotes();
+}
+
 function bindStickyNotes() {
   const list = $("snList");
   const idOf = (el) => { const card = el.closest("[data-note]"); return card ? Number(card.dataset.note) : 0; };
+  const bodyIn = (el) => { const card = el.closest("[data-note]"); return card ? card.querySelector('[data-k="body"]') : null; };
+  const bodyAt = (target) => {             // 이벤트가 난 곳이 글 칸 안이면 그 글 칸
+    const el = target && (target.nodeType === 1 ? target : target.parentNode);
+    const ed = el && el.closest ? el.closest('[data-k="body"]') : null;
+    return ed && list.contains(ed) ? ed : null;
+  };
+  const saveBody = (ed) => stickyQueue(idOf(ed), { body_html: ed.innerHTML });
   $("snNew").onclick = stickyNew;
+  $("snFoldAll").onclick = stickyFoldAll;
   document.querySelectorAll("#snFilt [data-snf]").forEach((chip) => chip.onclick = () => { stickyFilter = chip.dataset.snf; drawStickyNotes(); });
+  list.addEventListener("mousedown", (ev) => { if (ev.target.closest("[data-tool]")) StickyEdit.hold(ev); });   // 꾸미기 단추를 눌러도 고른 글이 풀리지 않게
   list.addEventListener("click", (ev) => {
+    const tool = ev.target.closest("[data-tool]");
+    if (tool && list.contains(tool)) {
+      const ed = bodyIn(tool); if (!ed) return;
+      StickyEdit.exec(ed, tool.dataset.tool); StickyEdit.onInput(ed); saveBody(ed);
+      return;
+    }
+    const ed = bodyAt(ev.target);
+    if (ed) { if (StickyEdit.onClick(ed, ev)) saveBody(ed); return; }
     const el = ev.target.closest("[data-k]"); if (!el || !list.contains(el)) return;
     const id = idOf(el); const n = stickyFind(id); if (!n) return;
     const k = el.dataset.k;
-    if (k === "top") stickyToggle(id);
+    if (k === "fold") stickyFold(id);
+    else if (k === "up" || k === "down") stickyMove(id, k === "up" ? -1 : 1);
+    else if (k === "more") stickyToggleMore(id);
     else if (k === "pin") stickySet(id, { pinned: !n.pinned }, n.pinned
       ? "바탕화면에서 뗐어요. 메모는 메모 탭에 그대로 있어요." : "바탕화면에 붙였어요. 메모 윗줄을 끌어서 옮길 수 있어요.");
     else if (k === "del") stickyDelete(id);
@@ -1541,7 +1910,20 @@ function bindStickyNotes() {
   });
   list.addEventListener("input", (ev) => {
     const k = ev.target.dataset && ev.target.dataset.k;
-    if (k === "title" || k === "body") stickyQueue(idOf(ev.target), { [k]: ev.target.value });
+    if (k === "title") stickyQueue(idOf(ev.target), { title: ev.target.value });
+    else if (k === "body") { StickyEdit.onInput(ev.target, ev); saveBody(ev.target); }
+  });
+  list.addEventListener("paste", (ev) => { if (bodyAt(ev.target)) StickyEdit.onPaste(ev); });
+  list.addEventListener("drop", (ev) => { const ed = bodyAt(ev.target); if (ed) StickyEdit.onDrop(ed, ev); });
+  list.addEventListener("keydown", (ev) => {
+    const k = ev.target.dataset && ev.target.dataset.k; const arrow = ev.key === "ArrowUp" ? -1 : ev.key === "ArrowDown" ? 1 : 0;
+    if (k === "title" && ev.key === "Enter" && !ev.isComposing) {        // 제목에서 Enter: 내용 칸으로
+      const ed = bodyIn(ev.target); if (ed) { ev.preventDefault(); ed.focus(); }
+    } else if (k === "grip" && arrow) { ev.preventDefault(); stickyMove(idOf(ev.target), arrow); }
+    else if (k === "size" && arrow) {
+      const ed = bodyIn(ev.target); if (!ed) return;
+      ev.preventDefault(); stickyQueue(idOf(ev.target), { list_h: stickySizeSet(ed, ed.offsetHeight + arrow * 22) });
+    }
   });
   list.addEventListener("focusout", (ev) => {
     const k = ev.target.dataset && ev.target.dataset.k;
@@ -1549,6 +1931,13 @@ function bindStickyNotes() {
     stickyFlush(idOf(ev.target));           // 칸에서 나오면 바로 저장
     if (stickyStale) setTimeout(() => { if (stickyStale) renderStickyNotes(); }, 300);   // 미뤄 둔 다시 그리기
   });
+  list.addEventListener("pointerdown", (ev) => {
+    const el = ev.target.closest('[data-k="grip"], [data-k="size"]'); if (!el || !list.contains(el)) return;
+    if (el.dataset.k === "grip") stickyDragStart(ev, el); else stickySizeStart(ev, el);
+  });
+  list.addEventListener("pointermove", (ev) => { if (stickyDrag) stickyDragMove(ev); else if (stickySizing) stickySizeMove(ev); });
+  list.addEventListener("pointerup", (ev) => { stickyDragEnd(ev, true); stickySizeEnd(ev); });
+  ["pointercancel", "lostpointercapture"].forEach((name) => list.addEventListener(name, (ev) => { stickyDragEnd(ev, false); stickySizeEnd(ev); }));
   window.addEventListener("blur", stickyFlushAll);       // 다른 창(바탕화면 메모 창 등)으로 갈 때도 바로 저장
   window.addEventListener("pagehide", stickyFlushAll);
 }
@@ -1565,21 +1954,21 @@ window.stickyNotesChanged = () => {
   if (!api || sideTab !== "memo" || $("side").classList.contains("hidden")) return;   // 안 보이는 중이면 탭을 열 때 새로 읽음
   renderStickyNotes();
 };
-// 메모 창의 '메모 탭에서 보기'·트레이: 메모 탭을 열고 그 메모를 펼침 (번호가 0 이면 탭만 엶)
+// 메모 창의 '메모 탭에서 보기'·트레이: 메모 탭을 열고 그 메모를 펼쳐 보여 줌 (번호가 0 이면 탭만 엶)
 window.stickyOpenNote = async (noteId) => {
   if (!api) return;
   const id = Number(noteId) || 0;
   const wasHidden = $("side").classList.contains("hidden");
   if (wasHidden) $("side").classList.remove("hidden");
   showSideTab("memo");
-  if (id) {
-    if (stickyOpenId !== null && stickyOpenId !== id) stickyFlush(stickyOpenId);
-    stickyOpenId = id; stickyFilter = "all";
-  }
+  if (id) stickyFilter = "all";
   if (wasHidden) { try { await render(); } catch (_) { /* 무시 */ } }   // 옆 칸이 생겼으니 달력 배치부터 다시 (끝난 뒤에 메모를 찾아 보여 줌)
   await renderStickyNotes(true);
-  const card = id ? $("snList").querySelector(`[data-note="${id}"]`) : null;
-  if (card) card.scrollIntoView({ block: "nearest" });
+  const n = id ? stickyFind(id) : null; if (!n) return;
+  if (n.folded) stickyFold(id, false);
+  const card = stickyCard(id); if (!card) return;
+  card.scrollIntoView({ block: "nearest" });
+  card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 1500);
 };
 
 async function renderFeed() {

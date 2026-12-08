@@ -188,9 +188,9 @@ class StickyWindowAPI:
         return {"ok": True, "error": "", "note": note} if note else api._note_fail()
 
     def save(self, changes) -> dict:
-        """제목·내용·색만 받음 (붙이기·위치는 다른 길로)"""
+        """제목·내용(글자만 body 또는 꾸민 글 body_html)·색만 받음 (붙이기·위치·메모 탭 모양은 다른 길로)"""
         changes = changes if isinstance(changes, dict) else {}
-        picked = {k: changes[k] for k in ("title", "body", "color") if k in changes}
+        picked = {k: changes[k] for k in ("title", "body", "body_html", "color") if k in changes}
         return self._manager.api._note_update(self._note_id, picked, self._source)
 
     def new_note(self) -> dict:
