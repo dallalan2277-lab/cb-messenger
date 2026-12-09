@@ -25,11 +25,11 @@
   button:focus-visible { outline: 2px solid #7cacf8; outline-offset: 1px; }
   #title {
     flex: none; width: 100%; border: 0; outline: none; background: transparent; color: #202124;
-    font: inherit; font-size: 15px; font-weight: 700; padding: 10px 12px 0;
+    font: inherit; font-size: calc(var(--fs, 14px) + 1px); font-weight: 700; padding: 10px 12px 0;
   }
   #body {
     flex: 1; min-height: 0; width: 100%; border: 0; outline: none; resize: none; background: transparent; color: #202124;
-    font: inherit; font-size: 14px; line-height: 1.55; padding: 6px 12px 10px;
+    font: inherit; font-size: var(--fs, 14px); line-height: 1.55; padding: 6px 12px 10px;
   }
   #title::placeholder, #body::placeholder { color: #5f6368; }
   .menu {
@@ -78,6 +78,8 @@ const TITLE_PREFIX = "충북메신저AI_스티커메모_";   // sticky_windows.p
 // 색 이름 → [화면에 읽어 줄 이름, 메모 배경, 윗줄]
 const COLORS = { yellow: ["노랑", "#FFF2AB", "#FFE66E"], green: ["초록", "#CBF1C4", "#A9E2A0"], pink: ["분홍", "#FFCCE5", "#FFAFD6"],
   purple: ["보라", "#E7CFFF", "#D6B4FC"], blue: ["파랑", "#CDE9FF", "#A8D8FF"], gray: ["회색", "#E0E0E0", "#CFCFCF"] };
+// 글자 크기 (설정 화면 '메모' 탭). settings.html 의 STICKY_FONTS 와 같음
+const FONT_PX = { small: 12, medium: 14, large: 17 };
 let api = null;
 let note = null;          // 지금 이 창의 메모
 let dirty = {};           // 쳤지만 아직 안 보낸 칸
@@ -90,7 +92,8 @@ let loadSeq = 0;
 function MockAPI() {
   let n = { id: 1, title: "12월 할 일", body: "- 세특 마무리\n- 기말고사 성적 확인\n- 방학 안내문 보내기", color: "yellow", pinned: true,
     x: null, y: null, w: null, h: null, created_at: "", updated_at: "" };
-  const ok = () => ({ ok: true, error: "", note: { ...n } });
+  const font = new URLSearchParams(window.location.search).get("font") || "medium";   // 미리보기: ?font=small · large
+  const ok = () => ({ ok: true, error: "", note: { ...n }, font });
   return {
     get: async () => ok(),
     save: async (changes) => { ["title", "body", "color"].forEach((k) => { if (changes && typeof changes[k] === "string") n[k] = changes[k]; }); return ok(); },
@@ -103,6 +106,10 @@ function MockAPI() {
 }
 
 function say(text) { $("msg").textContent = text || ""; }
+
+function applyFont(name) {   // 설정의 글자 크기 (제목은 한 단계 크게 — 위 CSS)
+  document.documentElement.style.setProperty("--fs", (FONT_PX[name] || FONT_PX.medium) + "px");
+}
 
 function paint() {        // 메모 색을 창에 입힘
   const c = COLORS[note && note.color] || COLORS.yellow;
@@ -127,6 +134,7 @@ async function load(first) {
   try { r = await api.get(); } catch (ex) { r = null; }
   if (seq !== loadSeq) return;
   if (!r || !r.ok || !r.note) return;      // 지워진 메모: 창은 프로그램이 닫음
+  applyFont(r.font);
   show(r.note);
   if (first) {
     try { document.title = TITLE_PREFIX + note.id; } catch (_) { /* 무시 */ }

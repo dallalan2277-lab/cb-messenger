@@ -121,6 +121,7 @@ class SettingsAPI:
                        "plan_on": s.plan_enabled, "plan_workdays": s.plan_workdays_only,
                        "plan_morning": _plan_time(s.plan_times, 0, "08:30"),
                        "plan_noon": _plan_time(s.plan_times, 1, "12:40")},
+            "sticky": {"color": s.sticky_color, "size": s.sticky_size, "font": s.sticky_font},
             "school": {"name": s.school_name, "duties": s.school_duties, "senders": s.school_senders,
                        "role": s.user_role, "my_names": ", ".join(s.my_names)},
         }
@@ -153,7 +154,7 @@ class SettingsAPI:
         return f"{provider}:{model}" if model else provider
 
     def save(self, data: dict) -> dict:
-        from ..config import REASONING_LEVELS, save_env
+        from ..config import REASONING_LEVELS, STICKY_COLOR_NAMES, STICKY_LEVELS, save_env
         from ..notify_policy import validate
         d = data if isinstance(data, dict) else {}
         models, skip = d.get("models") or {}, d.get("skip") or {}
@@ -216,6 +217,13 @@ class SettingsAPI:
             "MY_NAMES": ",".join(n.strip() for n in _one_line(school.get("my_names"), 200).split(",") if n.strip()),
             "SCHOOL_DUTIES": _comma_lines(school.get("duties")), "SCHOOL_SENDERS": _comma_lines(school.get("senders")),
         }
+        sticky = d.get("sticky")
+        if isinstance(sticky, dict):           # 메모 탭 값이 안 왔으면(옛 화면) 기존 값을 그대로 둠
+            for env_key, key, allowed, default in (("STICKY_COLOR", "color", STICKY_COLOR_NAMES, "yellow"),
+                                                   ("STICKY_SIZE", "size", STICKY_LEVELS, "medium"),
+                                                   ("STICKY_FONT", "font", STICKY_LEVELS, "medium")):
+                value = sticky.get(key)
+                updates[env_key] = value if isinstance(value, str) and value in allowed else default
         if noti.get("quiet") or (qs and qe):   # 끈 상태에서 비워 둔 시각으로 기존 값을 지우지 않음
             updates.update({"NOTIFY_QUIET_START": qs, "NOTIFY_QUIET_END": qe})
         try:

@@ -11,7 +11,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from app import config as config_mod
 from app import storage as storage_mod
+from app.config import STICKY_COLOR_NAMES, Settings
 from app.desktop_calendar import sticky_windows as sw
 from app.desktop_calendar.api import CalendarAPI
 from app.desktop_calendar.widget import Host, Shutdown
@@ -21,6 +23,18 @@ AREA = (0, 0, 1920, 1040)
 CAL_HWND = 1234
 NOT_FOUND = {"ok": False, "error": "메모를 찾지 못했어요.", "note": None}
 NOTE_KEYS = {"id", "title", "body", "color", "pinned", "x", "y", "w", "h", "created_at", "updated_at"}
+
+
+STICKY_ENV = ("STICKY_COLOR", "STICKY_SIZE", "STICKY_FONT")
+
+
+@pytest.fixture(autouse=True)
+def default_settings(monkeypatch):
+    """설정의 메모 기본값이 이 PC 의 .env 와 상관없이 원래 기본값(노랑·보통·보통)에서 시작하게.
+    바꿔 보는 시험은 monkeypatch.setenv 로."""
+    for key in STICKY_ENV:
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(config_mod, "get_settings", lambda reload=False: Settings())
 
 
 @pytest.fixture
@@ -553,7 +567,7 @@ def test_window_api_get_save_unpin_delete(env):
     a = env.pinned("메모 창에서 고칠 메모")
     env.mgr.sync()
     js = env.factory.js_api(a["id"])
-    assert js.get() == {"ok": True, "error": "", "note": env.store.get_sticky_note(a["id"])}
+    assert js.get() == {"ok": True, "error": "", "note": env.store.get_sticky_note(a["id"]), "font": "medium"}
 
     env.changes.clear()
     saved = js.save({"title": "제목", "body": "고친 내용", "color": "green", "pinned": False, "x": 9})
@@ -1174,3 +1188,83 @@ def test_cleanup_goes_on_when_a_step_fails(env):
     assert env.host._plan.stopped == 1 and env.factory.window(a["id"]).destroyed == 1
     env.host._sticky = None                                   # 메모 창 관리가 없어도(준비 전에 닫힘) 문제없음
     assert Shutdown(env.host, None, close_settings=lambda: None).cleanup() is True
+
+
+# ───────────────────────── 설정의 메모 기본값 (색 · 크기 · 글자 크기) ─────────────────────────
+def test_color_names_match_storage():
+    assert STICKY_COLOR_NAMES == STICKY_COLORS                 # 설정에서 고를 수 있는 색 = 저장할 수 있는 색
+
+
+def test_settings_defaults_and_bad_values(monkeypatch):
+    s = Settings()
+    assert (s.sticky_color, s.sticky_size, s.sticky_font) == ("yellow", "medium", "medium")
+    monkeypatch.setenv("STICKY_COLOR", " Blue ")
+    monkeypatch.setenv("STICKY_SIZE", "large")
+    monkeypatch.setenv("STICKY_FONT", "small")
+    s = Settings()
+    assert (s.sticky_color, s.sticky_size, s.sticky_font) == ("blue", "large", "small")
+    for key in STICKY_ENV:
+        monkeypatch.setenv(key, "아무거나")                    # 모르는 값이면 원래 기본값
+    s = Settings()
+    assert (s.sticky_color, s.sticky_size, s.sticky_font) == ("yellow", "medium", "medium")
+
+
+def test_new_note_takes_default_color(api, monkeypatch):
+    monkeypatch.setenv("STICKY_COLOR", "green")
+    assert api.note_create()["note"]["color"] == "green"
+    assert api.note_create({"color": ""})["note"]["color"] == "green"
+    assert api.note_create({"color": 7})["note"]["color"] == "green"
+    assert api.note_create({"color": "pink"})["note"]["color"] == "pink"      # 색을 정해 만들면 그 색
+    old = api.note_create({"color": "blue"})["note"]
+    monkeypatch.setenv("STICKY_COLOR", "purple")
+    assert api._note_get(old["id"])["color"] == "blue"                        # 이미 있는 메모는 그대로
+    assert api.note_create()["note"]["color"] == "purple"
+
+
+def test_defaults_fall_back_when_settings_unreadable(api, monkeypatch):
+    def broken(reload=False):
+        raise OSError("설정 파일을 못 읽음")
+
+    monkeypatch.setattr(config_mod, "get_settings", broken)
+    assert api._note_defaults() == {"color": "yellow", "size": "medium", "font": "medium"}
+    assert api.note_create()["note"]["color"] == "yellow"
+
+
+def test_default_size_levels():
+    assert sw.default_size(96, "small") == (200, 180)
+    assert sw.default_size(96, "medium") == sw.default_size() == (240, 220)
+    assert sw.default_size(96, "large") == (320, 300)
+    assert sw.default_size(144, "large") == (480, 450)
+    assert sw.default_size(96, "아무거나") == (240, 220)
+    for w, h in sw.NOTE_SIZES.values():
+        assert w >= sw.NOTE_MIN_W and h >= sw.NOTE_MIN_H                      # 가장 작은 크기도 최소 크기 이상
+    assert sw.note_geometry({}, [AREA], size="large") == ((24, 24, 320, 300), True)
+    saved = {"x": 300, "y": 200, "w": 260, "h": 240}
+    assert sw.note_geometry(saved, [AREA], size="large") == ((300, 200, 260, 240), False)   # 크기를 바꾼 메모는 그대로
+    assert sw.beside_geometry((300, 200, 260, 240), [AREA], size="small") == (328, 228, 200, 180)
+
+
+def test_new_windows_use_default_size_and_color(env, monkeypatch):
+    monkeypatch.setenv("STICKY_SIZE", "large")
+    monkeypatch.setenv("STICKY_COLOR", "pink")
+    old = env.pinned("전에 크기를 정해 둔 메모")
+    env.store.set_sticky_note_geometry(old["id"], 700, 300, 260, 240)
+    first = env.host.new_sticky_note() and env.store.list_sticky_notes()[0]   # 트레이 '새 스티커 메모'
+    assert first["color"] == "pink" and first["pinned"] is True
+    assert env.w32.rect(env.hwnd(old["id"])) == (700, 300, 260, 240)
+    assert env.w32.rect(env.hwnd(first["id"]))[2:] == (320, 300)
+    beside = env.factory.js_api(first["id"]).new_note()["note"]               # 메모 창의 '+'
+    assert (beside["w"], beside["h"], beside["color"]) == (320, 300, "pink")
+
+
+def test_font_setting_reaches_open_windows(env, monkeypatch):
+    a = env.pinned("글자 크기를 바꿔 볼 메모")
+    env.mgr.sync()
+    js = env.factory.js_api(a["id"])
+    assert js.get()["font"] == "medium"
+    monkeypatch.setenv("STICKY_FONT", "large")
+    env.changes.clear()
+    env.api._note_notify(None, "settings", sync=False)                        # 설정 창에서 저장했을 때 가는 알림
+    assert env.changes == [(None, "settings")] and env.syncs[-1] is False
+    assert env.factory.window(a["id"]).js[-1] == "window.stickyChanged && window.stickyChanged()"
+    assert js.get()["font"] == "large"                                        # 창이 다시 읽으면 새 글자 크기

@@ -196,6 +196,28 @@
   .dialog p { margin: 0 0 14px; color: var(--dim); line-height: 1.5; }
   .dialog-actions { display: flex; justify-content: flex-end; gap: 7px; }
   .load-error { max-width: 760px; margin: 0 auto 12px; }
+  /* 메모 탭: 색 고르기 + 미리 보기. 메모는 밝은 종이색이라 테마와 상관없이 글자는 늘 어두운 색 */
+  .section h3.gap { margin-top: 18px; }
+  .swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
+  .swatches input { position: absolute; opacity: 0; pointer-events: none; }
+  .swatches label {
+    display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); border-radius: 999px;
+    padding: 5px 12px 5px 6px; color: var(--dim); cursor: pointer;
+  }
+  .swatches .chip { width: 20px; height: 20px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.25); flex: none; }
+  .swatches input:checked + label { border-color: var(--accent); color: var(--text); background: var(--panel); }
+  .swatches input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .note-stage { margin-top: 10px; padding: 18px; border: 1px dashed var(--line); border-radius: var(--radius); overflow: auto; }
+  .note-preview {
+    display: flex; flex-direction: column; overflow: hidden; color: #202124; background: #FFF2AB;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); font-size: 14px; user-select: none; -webkit-user-select: none;
+  }
+  .note-preview .np-bar {
+    flex: none; height: 30px; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 10px; background: #FFE66E; color: #3c4043; font-size: 16px; line-height: 1;
+  }
+  .note-preview .np-title { padding: 10px 12px 0; font-size: calc(1em + 1px); font-weight: 700; }
+  .note-preview .np-body { padding: 6px 12px 10px; line-height: 1.55; white-space: pre-line; }
   @media (max-width: 720px) {
     .header { min-height: 46px; padding: 11px 13px 8px; }
     .header h1 { font-size: 18px; }
@@ -203,7 +225,7 @@
     .main { flex-direction: column; }
     .nav {
       width: auto; padding: 7px 8px; border-right: 0; border-bottom: 1px solid var(--line);
-      display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px;
+      display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px;
     }
     .nav-tab { padding: 7px 3px; text-align: center; white-space: nowrap; font-size: 12px; }
     .nav-tab[aria-selected="true"] { box-shadow: inset 0 -3px 0 var(--accent); }
@@ -224,7 +246,7 @@
 <div class="app">
   <header class="header">
     <h1>설정</h1>
-    <p>AI 연결, 저장, 메일과 알림을 한곳에서 관리합니다.</p>
+    <p>AI 연결, 저장, 메일, 알림과 메모를 한곳에서 관리합니다.</p>
   </header>
 
   <div class="main">
@@ -234,6 +256,7 @@
       <button class="nav-tab" id="tab-storage" role="tab" aria-selected="false" aria-controls="pane-storage" data-tab="storage" tabindex="-1">저장</button>
       <button class="nav-tab" id="tab-mail" role="tab" aria-selected="false" aria-controls="pane-mail" data-tab="mail" tabindex="-1">메일</button>
       <button class="nav-tab" id="tab-notify" role="tab" aria-selected="false" aria-controls="pane-notify" data-tab="notify" tabindex="-1">알림</button>
+      <button class="nav-tab" id="tab-sticky" role="tab" aria-selected="false" aria-controls="pane-sticky" data-tab="sticky" tabindex="-1">메모</button>
       <button class="nav-tab" id="tab-school" role="tab" aria-selected="false" aria-controls="pane-school" data-tab="school" tabindex="-1">학교 정보</button>
     </nav>
 
@@ -563,6 +586,34 @@
         </section>
       </section>
 
+      <section class="pane" id="pane-sticky" role="tabpanel" aria-labelledby="tab-sticky" hidden>
+        <h2>메모</h2>
+        <p class="lead">스티커 메모 기본값</p>
+        <p class="help">색과 크기는 <strong>앞으로 새로 만드는 메모</strong>에 적용됩니다. 이미 있는 메모는 그대로이고, 메모마다 색은 '…' 메뉴에서, 크기는 오른쪽 아래를 끌어서 따로 바꿀 수 있어요. 글자 크기는 바탕화면에 붙인 메모 모두에 적용됩니다.</p>
+
+        <section class="section">
+          <h3 id="stickyColorTitle">새 메모 색</h3>
+          <div class="swatches" id="stickyColors" role="radiogroup" aria-labelledby="stickyColorTitle"></div>
+          <h3 class="gap" id="stickySizeTitle">새 메모 크기</h3>
+          <div class="segments" id="stickySizes" role="radiogroup" aria-labelledby="stickySizeTitle"></div>
+          <h3 class="gap" id="stickyFontTitle">글자 크기</h3>
+          <div class="segments" id="stickyFonts" role="radiogroup" aria-labelledby="stickyFontTitle"></div>
+        </section>
+
+        <section class="section">
+          <h3>미리 보기</h3>
+          <p class="hint">바탕화면에 붙였을 때의 실제 크기입니다 (화면 배율 100% 기준).</p>
+          <div class="note-stage">
+            <div class="note-preview" id="stickyPreview" aria-hidden="true">
+              <div class="np-bar"><span>+</span><span>… ×</span></div>
+              <div class="np-title">12월 할 일</div>
+              <div class="np-body">- 방학 안내문 보내기
+- 성적 확인</div>
+            </div>
+          </div>
+        </section>
+      </section>
+
       <section class="pane" id="pane-school" role="tabpanel" aria-labelledby="tab-school" hidden>
         <h2>학교 정보</h2>
         <p class="lead">학교 업무 기준 (모두 선택)</p>
@@ -626,6 +677,12 @@
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const MODEL_KEYS = ["analyze", "digest", "fallback"];
+// 스티커 메모 색: [이름, 화면에 보일 이름, 메모 배경, 윗줄]. 색표는 calendar.html · sticky.html · sticky_windows.py 와 같음
+const STICKY_COLORS = [["yellow", "노랑", "#FFF2AB", "#FFE66E"], ["green", "초록", "#CBF1C4", "#A9E2A0"], ["pink", "분홍", "#FFCCE5", "#FFAFD6"],
+  ["purple", "보라", "#E7CFFF", "#D6B4FC"], ["blue", "파랑", "#CDE9FF", "#A8D8FF"], ["gray", "회색", "#E0E0E0", "#CFCFCF"]];
+// 새 메모 크기(가로, 세로)는 sticky_windows.py 의 NOTE_SIZES, 글자 크기(px)는 sticky.html 의 FONT_PX 와 같음
+const STICKY_SIZES = [["small", "작게", 200, 180], ["medium", "보통", 240, 220], ["large", "크게", 320, 300]];
+const STICKY_FONTS = [["small", "작게", 12], ["medium", "보통", 14], ["large", "크게", 17]];
 const numberText = (value) => Number(value || 0).toLocaleString("ko-KR");
 
 let api = null;
@@ -717,6 +774,7 @@ function MockAPI() {
       plan_noon: "12:40",
       plan_workdays: true
     },
+    sticky: { color: "yellow", size: "medium", font: "medium" },
     school: { name: "", duties: "", senders: "", role: "교사", my_names: "" }
   };
 
@@ -851,6 +909,11 @@ function collectData() {
   const scope = document.querySelector('input[name="notifyScope"]:checked');
   const format = document.querySelector('input[name="archiveFormat"]:checked');
   return {
+    sticky: {
+      color: pickedRadio("stickyColor", "yellow"),
+      size: pickedRadio("stickySize", "medium"),
+      font: pickedRadio("stickyFont", "medium")
+    },
     models: {
       analyze: joinModelSpec("analyze"),
       digest: joinModelSpec("digest"),
@@ -899,6 +962,48 @@ function collectData() {
       my_names: $("schoolMyNames").value
     }
   };
+}
+
+function pickedRadio(name, fallback) {
+  const input = document.querySelector('input[name="' + name + '"]:checked');
+  return input ? input.value : fallback;
+}
+
+// 메모 탭의 고르기 단추 묶음 (색은 색 동그라미가 붙음). rows: [값, 보일 이름, …]
+function renderStickyChoices(hostId, name, rows, selected, withChip) {
+  const host = $(hostId);
+  host.replaceChildren();
+  const picked = rows.some((row) => row[0] === selected) ? selected : rows[withChip ? 0 : 1][0];
+  rows.forEach((row) => {
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = name;
+    input.id = name + "-" + row[0];
+    input.value = row[0];
+    input.checked = row[0] === picked;
+    const label = document.createElement("label");
+    label.htmlFor = input.id;
+    if (withChip) {
+      const chip = document.createElement("span");
+      chip.className = "chip";
+      chip.style.background = row[2];
+      label.appendChild(chip);
+    }
+    label.appendChild(document.createTextNode(row[1]));
+    host.append(input, label);
+  });
+}
+
+function updateStickyPreview() {
+  const color = STICKY_COLORS.find((row) => row[0] === pickedRadio("stickyColor", "yellow")) || STICKY_COLORS[0];
+  const size = STICKY_SIZES.find((row) => row[0] === pickedRadio("stickySize", "medium")) || STICKY_SIZES[1];
+  const font = STICKY_FONTS.find((row) => row[0] === pickedRadio("stickyFont", "medium")) || STICKY_FONTS[1];
+  const box = $("stickyPreview");
+  box.style.background = color[2];
+  box.querySelector(".np-bar").style.background = color[3];
+  box.style.width = size[2] + "px";
+  box.style.height = size[3] + "px";
+  box.style.fontSize = font[2] + "px";
 }
 
 function currentSnapshot() {
@@ -1017,6 +1122,7 @@ function populateForm(data) {
   const notify = data.notify || {};
   const school = data.school || {};
   const skip = data.skip || {};
+  const sticky = data.sticky || {};
 
   MODEL_KEYS.forEach((key) => populateSelect($(key + "Provider"), data.providers, key === "fallback"));
   MODEL_KEYS.forEach((key) => {
@@ -1059,6 +1165,11 @@ function populateForm(data) {
   setValue("planMorning", notify.plan_morning || "08:30");
   setValue("planNoon", notify.plan_noon || "12:40");
   setChecked("planWorkdays", notify.plan_workdays !== false);
+
+  renderStickyChoices("stickyColors", "stickyColor", STICKY_COLORS, String(sticky.color || "yellow"), true);
+  renderStickyChoices("stickySizes", "stickySize", STICKY_SIZES, String(sticky.size || "medium"), false);
+  renderStickyChoices("stickyFonts", "stickyFont", STICKY_FONTS, String(sticky.font || "medium"), false);
+  updateStickyPreview();
 
   setValue("schoolName", school.name);
   setValue("schoolDuties", school.duties);
@@ -1521,6 +1632,7 @@ function bindUI() {
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !$("closeConfirm").hidden) hideCloseConfirm();
   });
+  $("pane-sticky").addEventListener("change", updateStickyPreview);
   $("content").addEventListener("input", updateDirtyState);
   $("content").addEventListener("change", updateDirtyState);
   window.addEventListener("beforeunload", () => {

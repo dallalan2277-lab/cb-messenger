@@ -25,6 +25,8 @@ TITLE_PREFIX = "충북메신저AI_스티커메모_"
 
 # 아래 크기는 모두 '논리 픽셀'(배율 100% 기준). 실제 픽셀 = 논리 × DPI/96
 NOTE_W, NOTE_H = 240, 220
+# 설정 화면 '메모' 탭의 '새 메모 크기' (config.STICKY_LEVELS). 이미 크기를 바꾼 메모는 그 크기 그대로
+NOTE_SIZES = {"small": (200, 180), "medium": (NOTE_W, NOTE_H), "large": (320, 300)}
 NOTE_MIN_W, NOTE_MIN_H = 180, 150
 NOTE_BAR = 30               # 윗줄(끌어 옮기는 곳) 높이
 NOTE_BAR_VISIBLE = 60       # 윗줄이 가로로 화면 안에 남아야 하는 길이
@@ -65,8 +67,10 @@ def scaled(px, dpi=96) -> int:
     return int(round(px * dpi_scale(dpi)))
 
 
-def default_size(dpi=96) -> tuple[int, int]:
-    return scaled(NOTE_W, dpi), scaled(NOTE_H, dpi)
+def default_size(dpi=96, size="medium") -> tuple[int, int]:
+    """새 메모 창의 크기. size: small · medium · large (모르는 값이면 medium)"""
+    w, h = NOTE_SIZES.get(size, NOTE_SIZES["medium"])
+    return scaled(w, dpi), scaled(h, dpi)
 
 
 def min_size(dpi=96) -> tuple[int, int]:
@@ -107,24 +111,25 @@ def saved_geometry(note, areas, dpi=96):
     return clamp_to_areas((x, y, size[0], size[1]), areas)
 
 
-def note_geometry(note, areas, area_index=0, open_count=0, dpi=96):
+def note_geometry(note, areas, area_index=0, open_count=0, dpi=96, size="medium"):
     """메모 창을 놓을 자리 → ((x, y, w, h), 기본 위치인지).
-    저장된 자리가 화면 안이면 그대로, 아니면 캘린더가 있는 모니터(area_index)의 기본 위치(크기는 저장된 게 있으면 그대로)."""
+    저장된 자리가 화면 안이면 그대로, 아니면 캘린더가 있는 모니터(area_index)의 기본 위치
+    (크기는 저장된 게 있으면 그대로, 없으면 설정의 '새 메모 크기' size)."""
     geom = saved_geometry(note, areas, dpi)
     if geom is not None:
         return tuple(geom), False
     if not areas:
         areas = [(0, 0, 1920, 1040)]
     area = areas[min(max(int(area_index), 0), len(areas) - 1)]
-    w, h = saved_size(note, dpi) or default_size(dpi)
+    w, h = saved_size(note, dpi) or default_size(dpi, size)
     x, y = default_position(area, open_count, dpi)
     return (x, y, w, h), True
 
 
-def beside_geometry(rect, areas, dpi=96):
+def beside_geometry(rect, areas, dpi=96, size="medium"):
     """rect(x, y, w, h) 창에서 조금 비킨 자리의 기본 크기 창 (윗줄은 화면 안에 남게)"""
     shift = scaled(NEW_NOTE_SHIFT, dpi)
-    w, h = default_size(dpi)
+    w, h = default_size(dpi, size)
     geom = (int(rect[0]) + shift, int(rect[1]) + shift, w, h)
     return tuple(keep_bar_on_screen(geom, areas, scaled(NOTE_BAR, dpi), scaled(NOTE_BAR_VISIBLE, dpi)))
 
@@ -185,7 +190,9 @@ class StickyWindowAPI:
     def get(self) -> dict:
         api = self._manager.api
         note = api._note_get(self._note_id)
-        return {"ok": True, "error": "", "note": note} if note else api._note_fail()
+        if not note:
+            return api._note_fail()
+        return {"ok": True, "error": "", "note": note, "font": api._note_defaults()["font"]}   # font: 설정의 글자 크기
 
     def save(self, changes) -> dict:
         """제목·내용·색만 받음 (붙이기·위치는 다른 길로)"""
@@ -268,7 +275,8 @@ class StickyManager:
         areas = self.w32.work_areas()
         with self._lock:
             count = len(self._windows)
-        geom, is_default = note_geometry(note, areas, self._calendar_area(areas), count, dpi)
+        geom, is_default = note_geometry(note, areas, self._calendar_area(areas), count, dpi,
+                                         self.api._note_defaults()["size"])
         win = StickyWindow(self, note_id, self.w32)
         win._dpr = dpi_scale(dpi)
         win.window = self._factory(win.title, StickyWindowAPI(self, note_id), note, geom, dpi)
@@ -440,7 +448,8 @@ class StickyManager:
                 rect = win._normal_rect() if win.hwnd else None
                 scale = win._scale()
             if rect is not None:
-                geometry = beside_geometry(rect, self.w32.work_areas(), 96 * scale)
+                geometry = beside_geometry(rect, self.w32.work_areas(), 96 * scale,
+                                           self.api._note_defaults()["size"])
         source = f"note:{win.note_id}" if win is not None else "tray"
         return self.api._note_create({"pinned": True}, source, geometry=geometry)
 
