@@ -38,6 +38,15 @@ def _f(key: str, default: str = ""):
 
 
 REASONING_LEVELS = ("default", "low", "medium", "high")
+# 스티커 메모 기본값 (설정 화면 '메모' 탭). 색 이름은 storage.STICKY_COLORS 와 같아야 함
+STICKY_COLOR_NAMES = ("yellow", "green", "pink", "purple", "blue", "gray")
+STICKY_LEVELS = ("small", "medium", "large")      # 새 메모 크기 · 글자 크기 공통 (작게 · 보통 · 크게)
+
+
+def _choice(key: str, allowed: tuple, default: str) -> str:
+    """정해진 값 가운데 하나만 (모르는 값·빈 값이면 기본값)"""
+    v = _env(key, "").strip().lower()
+    return v if v in allowed else default
 
 
 @dataclass
@@ -92,6 +101,11 @@ class Settings:
     # ---- 바탕화면 캘린더 ----
     calendar_auto_suggest: bool = field(default_factory=lambda: _bool("CALENDAR_AUTO_SUGGEST", True))  # AI 일정 → 캘린더 '제안'
     calendar_auto_confirm: bool = field(default_factory=lambda: _bool("CALENDAR_AUTO_CONFIRM", False))  # 제안 없이 바로 확정
+
+    # ---- 스티커 메모 기본값 (새로 만드는 메모에만 적용. 글자 크기는 붙인 메모 창 모두에) ----
+    sticky_color: str = field(default_factory=lambda: _choice("STICKY_COLOR", STICKY_COLOR_NAMES, "yellow"))
+    sticky_size: str = field(default_factory=lambda: _choice("STICKY_SIZE", STICKY_LEVELS, "medium"))
+    sticky_font: str = field(default_factory=lambda: _choice("STICKY_FONT", STICKY_LEVELS, "medium"))
 
     # ---- 학교 정보 (AI 의 학교 업무 판단에 참고, 모두 선택) ----
     school_name: str = _f("SCHOOL_NAME", "")

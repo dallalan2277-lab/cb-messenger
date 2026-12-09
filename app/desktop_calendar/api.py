@@ -326,6 +326,7 @@ class CalendarAPI:
         host = self._host
         if host is not None and hasattr(host, "settings_changed"):
             host.settings_changed()        # 화면이 설정에 딸린 상태를 다시 읽기
+        self._note_notify(None, "settings", sync=False)   # 붙인 메모 창들이 글자 크기 설정을 다시 읽게
         r = self.restart_watch()
         host = self._host
         if host is not None and hasattr(host, "refresh"):
@@ -557,17 +558,31 @@ class CalendarAPI:
         except Exception as e:  # noqa: BLE001
             log.warning("스티커 메모가 바뀐 것을 창에 알리지 못했습니다: %s", e)
 
+    @staticmethod
+    def _note_defaults() -> dict:
+        """설정 화면 '메모' 탭에서 고른 기본값 {color, size, font} (config 가 정해진 값만 돌려줌).
+        설정 창을 따로 띄워 저장했을 수도 있어 그때그때 .env 를 다시 읽음. 못 읽으면 원래 기본값."""
+        try:
+            from ..config import get_settings
+            s = get_settings(reload=True)
+            return {"color": s.sticky_color, "size": s.sticky_size, "font": s.sticky_font}
+        except Exception as e:  # noqa: BLE001
+            log.warning("스티커 메모 기본값을 읽지 못했습니다: %s", e)
+            return {"color": "yellow", "size": "medium", "font": "medium"}
+
     def _note_get(self, note_id) -> dict | None:
         with self._lock:
             return self._storage.get_sticky_note(note_id)
 
     def _note_create(self, data, source: str, geometry=None) -> dict:
         data = data if isinstance(data, dict) else {}
+        color = data.get("color")
+        if not isinstance(color, str) or not color:     # 색을 안 정했으면 설정의 '새 메모 색'
+            color = self._note_defaults()["color"]
         with self._lock:
             note = self._storage.add_sticky_note(
                 title=str(data.get("title") or ""), body=str(data.get("body") or ""),
-                color=data.get("color") if isinstance(data.get("color"), str) else "yellow",
-                pinned=bool(data.get("pinned")),
+                color=color, pinned=bool(data.get("pinned")),
                 body_html=data.get("body_html") if isinstance(data.get("body_html"), str) else None)
             if geometry:   # 바탕화면 메모 창의 '+': 그 창에서 조금 비킨 자리를 미리 적어 둠
                 self._storage.set_sticky_note_geometry(note["id"], *geometry)
