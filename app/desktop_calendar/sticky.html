@@ -37,9 +37,11 @@
   .menu {
     position: absolute; top: 32px; right: 4px; width: min(200px, calc(100% - 8px)); z-index: 5; background: #fff; color: #202124;
     border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.3); padding: 10px 0 6px;
+    max-height: calc(100% - 34px); overflow-y: auto;   /* 창이 낮아도 맨 아래 '지우기'까지 닿게 */
   }
+  @media (max-width: 195px) { .color { width: 20px !important; height: 20px !important; } }   /* 가장 좁은 창에서도 색 단추 한 줄 */
   .menu[hidden] { display: none; }
-  .colors { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; }   /* 창이 좁으면(작게·최소 크기) 두 줄로 */
+  .colors { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px 8px; }   /* '작게'(200px)까지는 한 줄, 더 좁으면 두 줄 */
   .color { width: 24px; height: 24px; border-radius: 50%; padding: 0; cursor: pointer; border: 2px solid rgba(0,0,0,0.18); }
   .color[aria-pressed="true"] { border-color: #202124; }
   .mi {
