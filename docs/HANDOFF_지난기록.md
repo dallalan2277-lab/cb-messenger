@@ -402,7 +402,8 @@ OpenAI 최신 모델 중 일부는 `temperature` 를 지원하지 않으므로 �
   - 고침: `[Code]` `InitializeSetup` — 조용한 설치일 때만 `taskkill /IM CBMessengerAI.exe`(강제 아님) 뒤 `tasklist` 로 꺼질 때까지 최대 20초 기다림. 직접 설치(화면 있음)는 그대로.
   - 시험(이 PC, 고친 설치 파일): ① 캘린더 꺼짐 ② 켜진 채 아무도 안 닫음 ③ 시작 1.5초 뒤 닫힘 → 모두 코드 0, 15~17초, `calendar --watch` 로 다시 켜짐, 옛 파일 0. 설치 전후 DB 표별 줄 수·메모 해시 같음.
 - **만들기**: `git archive` 로 꺼낸 깨끗한 폴더(출처 모를 `eztalk_*` 수정 빠짐을 확인)에서 PyInstaller(`764eb07`) → ISCC 는 `0a1aee9` 의 `installer.iss` 로 다시(프로그램 묶음은 그대로, 설치 스크립트만 바뀜). 테스트 697 통과 · 1 건너뜀 · 2 실패(0.10.3 태그 코드에서도 같은 2개 실패).
-- **0.10.3 자료로 시험**: `before-0.11.0-beta.1` 백업 DB 사본을 소스와 만든 `cbm.exe` 로 열기 → 무결성 ok, 기존 표 줄 수 그대로, `sticky_notes` 표 생김, 예시 메모 4개.
+- **0.10.3 자료로 시험**: `before-0.11.0-beta.1` 백업 DB 사본을 소스(`Storage` + `sticky_examples.seed`)로 열기 → 무결성 ok, 기존 표 줄 수 그대로, `sticky_notes` 표 생김, 예시 메모 4개. 만든 `cbm.exe usage` 로도 열림(표만 생기고 메모 0개, 예시는 캘린더를 켤 때 들어감).
 - **배포**: `gh pr merge 5 --merge --match-head-commit 0a1aee9…` → `git diff 0a1aee9 origin/main` 빈 것 확인 → `gh release create v0.11.0 <exe> <exe>.sha256 --notes-file … --generate-notes --target main --latest`. `release.bat` 은 작업 폴더가 깨끗해야 하고 작업 폴더로 만들기 때문에(`eztalk_*` 수정이 섞임) 쓰지 않음.
 - **배포 뒤 확인**: 릴리스 목록에서 v0.11.0 이 Latest · `updater.check_latest(저장소, "0.10.3")` → 0.11.0, 내려받은 파일 해시 일치 · `"0.11.0"` → 새 버전 없음.
-- **못 본 것**: 0.10.3 설치 PC 에서 [업데이트] 단추로 실제 한 바퀴 · 실제 창의 설정 '메모' 탭 · `tasklist`·`taskkill` 이 막힌 PC(그러면 예전처럼 포기) · PR 쪽 Gemini 검토(기다리지 않기로 함).
+- **배포 뒤 이 PC**: 캘린더 프로세스 1개(`calendar --watch`), 캘린더 창 보임(EnumWindows), 마지막으로 켜진 뒤 `calendar.log` 에 오류 줄 없음. 릴리스 안내문에 '직접 실행할 때는 트레이 → 끝내기 먼저' 한 줄 추가.
+- **못 본 것**: 설치 파일을 더블클릭해 화면으로 까는 길(시험은 모두 `/SILENT`. 캘린더가 켜져 있으면 닫으라는 안내 상자가 뜰 것으로 보임, 기다리기 코드는 조용한 설치에만 있음) · 0.10.3 설치 PC 에서 [업데이트] 단추로 실제 한 바퀴 · 실제 창의 설정 '메모' 탭 · `tasklist`·`taskkill` 이 막힌 PC(그러면 예전처럼 포기) · PR 쪽 Gemini 검토(기다리지 않기로 함).
