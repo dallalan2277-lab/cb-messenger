@@ -386,6 +386,8 @@ class Host(WindowDrag):
     _label = "캘린더 창"
     _sticky = None          # sticky_windows.StickyManager (run 에서 붙임). 테스트 때는 None
     _hotkey = None          # hotkey.HotkeyListener (run 에서 붙임). 테스트 때는 None
+    _hotkey_retry = None    # (다시 등록해 볼 시각, 그다음 간격 초). 켜 두라는 설정인데 등록하지 못한 동안만
+    HOTKEY_RETRY = (2.0, 30.0)   # 다시 해 보는 간격: 처음, 가장 길게 (실패할 때마다 두 배)
     _hotkey_setting = None  # 마지막으로 등록해 본 설정 값 (등록에 실패했어도). 설정이 '이번에 바뀌었는지' 가리는 기준
     _last_other = 0         # 마지막으로 앞에 있던 '다른 프로그램' 창 — 단축키로 내릴 때 입력을 돌려줄 곳
 
@@ -437,6 +439,10 @@ class Host(WindowDrag):
                 self._tick()
             except Exception as e:  # noqa: BLE001
                 log.debug("keep_on_desktop: %s", e)
+            try:
+                self._retry_hotkey()
+            except Exception as e:  # noqa: BLE001
+                log.debug("retry_hotkey: %s", e)
 
     def _tick(self):
         """최소화되면 되살리고, 화면 밖이면 되돌리고, 바탕화면을 보는 중·트레이로 꺼낸 직후면 위로, 아니면 맨 아래로.
@@ -597,31 +603,62 @@ class Host(WindowDrag):
         from .. import config
         from . import hotkey
         with _HOTKEY_APPLY_LOCK:        # 저장이 겹쳐도 '쓰던 조합' 판단이 꼬이지 않게 한 번에 하나씩
-            want, old = config.calendar_hotkey(), listener.spec
-            before, self._hotkey_setting = self._hotkey_setting, want
-            if want == old:
-                return ""
-            if want == hotkey.OFF:
-                listener.stop()
-                return ""
-            if listener.start(want):
-                return ""
-            if want == before:           # 바뀐 것이 없음: 전에도 못 쓰던 조합 그대로 (다시 해 봤지만 여전히 안 됨)
-                return ""
-            msg = f"단축키 {hotkey.label(want)} 는 다른 프로그램이 이미 쓰고 있어 등록하지 못했습니다."
-            if old == hotkey.OFF:
-                msg += " 지금은 단축키가 꺼져 있습니다."
-            elif listener.start(old):
-                msg += f" 쓰던 {hotkey.label(old)} 는 그대로 쓸 수 있습니다."
+            try:
+                return self._apply_hotkey(listener, config, hotkey, revert_setting)
+            finally:     # 켜 두라는 설정인데 지금 꺼져 있으면 조금 뒤부터 다시 등록해 봄 (_retry_hotkey)
+                off = self._hotkey_setting not in (None, hotkey.OFF) and listener.spec == hotkey.OFF
+                self._hotkey_retry = (time.monotonic() + self.HOTKEY_RETRY[0], self.HOTKEY_RETRY[0]) if off else None
+
+    def _retry_hotkey(self):
+        """등록하지 못한 단축키를 가끔 다시 등록해 봄 (1초 점검에서 부름. 때가 안 됐으면 아무 일도 안 함).
+        캘린더를 껐다가 바로 켜면 먼저 것이 아직 키를 쥐고 있어 등록이 실패하고, 다른 프로그램이 잠깐 쓰다 놓기도 함
+        → 한 번 실패했다고 다음에 켤 때까지 꺼진 채로 두지 않음."""
+        plan, listener = self._hotkey_retry, self._hotkey
+        if plan is None or listener is None or time.monotonic() < plan[0]:
+            return
+        if not _HOTKEY_APPLY_LOCK.acquire(blocking=False):
+            return                       # 설정 저장이 등록하는 중 → 다음 점검 때
+        try:
+            from .. import config
+            from . import hotkey
+            want = config.calendar_hotkey()
+            if want == hotkey.OFF or listener.spec != hotkey.OFF:
+                self._hotkey_retry = None          # 끄기로 했거나, 이미 어떤 조합이 살아 있음
+            elif listener.start(want):
+                self._hotkey_retry, self._hotkey_setting = None, want
+                log.info("단축키 %s 를 다시 등록했습니다.", hotkey.label(want))
             else:
-                msg += f" 쓰던 {hotkey.label(old)} 도 다시 등록하지 못해 지금은 단축키가 꺼져 있습니다."
-            if revert_setting and before is not None:
-                try:
-                    config.save_env({"CALENDAR_HOTKEY": before})
-                    self._hotkey_setting = before
-                except OSError as e:
-                    log.warning("단축키 설정을 되돌려 적지 못했습니다: %s", e)
-            return msg + " 설정의 '캘린더' 탭에서 다른 조합을 골라 주세요."
+                step = min(plan[1] * 2, self.HOTKEY_RETRY[1])
+                self._hotkey_retry = (time.monotonic() + step, step)
+        finally:
+            _HOTKEY_APPLY_LOCK.release()
+
+    def _apply_hotkey(self, listener, config, hotkey, revert_setting: bool) -> str:
+        want, old = config.calendar_hotkey(), listener.spec
+        before, self._hotkey_setting = self._hotkey_setting, want
+        if want == old:
+            return ""
+        if want == hotkey.OFF:
+            listener.stop()
+            return ""
+        if listener.start(want):
+            return ""
+        if want == before:           # 바뀐 것이 없음: 전에도 못 쓰던 조합 그대로 (다시 해 봤지만 여전히 안 됨)
+            return ""
+        msg = f"단축키 {hotkey.label(want)} 는 다른 프로그램이 이미 쓰고 있어 등록하지 못했습니다."
+        if old == hotkey.OFF:
+            msg += " 지금은 단축키가 꺼져 있습니다." if revert_setting else " 그 프로그램이 놓으면 자동으로 다시 등록합니다."
+        elif listener.start(old):
+            msg += f" 쓰던 {hotkey.label(old)} 는 그대로 쓸 수 있습니다."
+        else:
+            msg += f" 쓰던 {hotkey.label(old)} 도 다시 등록하지 못해 지금은 단축키가 꺼져 있습니다."
+        if revert_setting and before is not None:
+            try:
+                config.save_env({"CALENDAR_HOTKEY": before})
+                self._hotkey_setting = before
+            except OSError as e:
+                log.warning("단축키 설정을 되돌려 적지 못했습니다: %s", e)
+        return msg + " 설정의 '캘린더' 탭에서 다른 조합을 골라 주세요."
 
     def _save(self):
         r = self._normal_rect()

@@ -3,7 +3,10 @@
 2026-11-18 제보: ① 트레이 아이콘을 눌러도 다른 창에 가려 안 보임 ② 창이 화면 위로 밀려 다시 잡을 수 없음
 """
 import sys
+import time
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -569,3 +572,54 @@ def test_failed_change_after_startup_failure_goes_back_to_previous_setting(monke
     want["v"] = "ctrl+alt+c"                            # 다른 조합으로 바꿨지만 그것도 못 씀
     assert "꺼져 있습니다" in h.apply_hotkey(revert_setting=True)
     assert saved == {"CALENDAR_HOTKEY": "ctrl+shift+c"} and h._hotkey_setting == "ctrl+shift+c"   # 바꾸기 전 값으로
+
+
+def test_hotkey_that_failed_at_startup_is_retried_until_it_registers(monkeypatch):
+    """캘린더를 껐다 바로 켜면 먼저 것이 아직 키를 쥐고 있어 등록이 실패함 → 꺼진 채로 두지 않고 조금 뒤 다시 등록"""
+    from app import config
+    want = {"v": "ctrl+shift+c"}
+    monkeypatch.setattr(config, "calendar_hotkey", lambda: want["v"])
+    monkeypatch.setattr(config, "save_env", lambda updates, path=None: pytest.fail("설정을 고쳐 적으면 안 됨"))
+    h = _hk_host()
+    h._retry_hotkey()                                   # 단축키가 붙기 전: 아무 일도 안 함
+    h._hotkey = ListenerStub(taken={"ctrl+shift+c"})
+    msg = h.apply_hotkey()
+    assert "자동으로 다시 등록" in msg and h._hotkey.spec == "off"
+    due, step = h._hotkey_retry
+    assert step == h.HOTKEY_RETRY[0] and due > time.monotonic()
+    h._hotkey.calls.clear()
+    h._retry_hotkey()                                   # 아직 때가 안 됨
+    assert h._hotkey.calls == []
+    h._hotkey_retry = (0.0, step)                       # 때가 됨: 여전히 못 씀 → 간격을 두 배로
+    h._retry_hotkey()
+    assert h._hotkey.calls == [("start", "ctrl+shift+c")] and h._hotkey_retry[1] == step * 2
+    h._hotkey_retry = (0.0, 20.0)
+    h._retry_hotkey()
+    assert h._hotkey_retry[1] == h.HOTKEY_RETRY[1]      # 가장 긴 간격을 넘지 않음
+    h._hotkey.taken.clear()                             # 먼저 켜져 있던 것이 꺼짐
+    h._hotkey_retry = (0.0, 4.0)
+    h._retry_hotkey()
+    assert h._hotkey.spec == "ctrl+shift+c" and h._hotkey_retry is None
+    h._hotkey.calls.clear()
+    h._retry_hotkey()
+    assert h._hotkey.calls == []                        # 등록된 뒤에는 더 하지 않음
+
+
+def test_hotkey_retry_stops_when_turned_off_or_another_key_is_live(monkeypatch):
+    from app import config
+    want = {"v": "ctrl+shift+c"}
+    monkeypatch.setattr(config, "calendar_hotkey", lambda: want["v"])
+    monkeypatch.setattr(config, "save_env", lambda updates, path=None: want.update(v=updates["CALENDAR_HOTKEY"]))
+    h = _hk_host()
+    h._hotkey = ListenerStub(taken={"ctrl+shift+c"})
+    assert h.apply_hotkey() and h._hotkey_retry is not None
+    want["v"] = "off"                                   # 설정에서 끔 → 저장할 때 다시 해 보기도 그만둠
+    assert h.apply_hotkey(revert_setting=True) == "" and h._hotkey_retry is None
+    want["v"] = "ctrl+alt+c"                            # 쓸 수 있는 조합으로 바꿈
+    assert h.apply_hotkey(revert_setting=True) == "" and h._hotkey.spec == "ctrl+alt+c" and h._hotkey_retry is None
+    want["v"] = "ctrl+shift+c"                          # 못 쓰는 조합으로 바꿈 → 쓰던 조합이 살아 있으니 다시 해 보지 않음
+    assert h.apply_hotkey(revert_setting=True) and h._hotkey.spec == "ctrl+alt+c" and h._hotkey_retry is None
+    h._hotkey_retry = (0.0, 2.0)                        # (남아 있었다 해도) 다른 조합이 살아 있으면 건드리지 않음
+    h._hotkey.calls.clear()
+    h._retry_hotkey()
+    assert h._hotkey.calls == [] and h._hotkey_retry is None
