@@ -8,6 +8,7 @@
 - 트레이 아이콘을 누르면(또는 '되돌리기') 잠깐 맨 앞으로 꺼내 보여 주고, 다른 창을 누르면 다시 바탕화면 쪽으로
 - 위쪽 막대(창을 잡는 곳)는 늘 화면 안에 남게 함 — 화면 밖으로 나가 다시 잡을 수 없게 되는 일 막기
 - --watch 와 함께 켜면 소통메신저 감시도 같이 돌리고, 새 일정이 생기면 바로 다시 그림
+- 바탕화면에 붙인 스티커 메모 창(sticky_windows.py)도 여기서 같이 겹침 순서를 맞춤 (메모가 캘린더 바로 위)
 
 필요: pip install pywebview pystray pillow  (requirements.txt 에 포함, Windows 11 은 WebView2 기본 내장)
 """
@@ -95,6 +96,10 @@ class Win32:
     def to_top_noactivate(self, hwnd):
         self.user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x1 | 0x2 | 0x10)   # HWND_TOP
 
+    def to_behind(self, hwnd, front):
+        """hwnd 를 front 창 바로 뒤에 둠 (front 는 건드리지 않음)"""
+        self.user32.SetWindowPos(hwnd, int(front), 0, 0, 0, 0, 0x1 | 0x2 | 0x10)
+
     def hide_from_taskbar(self, hwnd):
         GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW = -20, 0x80, 0x40000
         st = int(self.user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE) or 0)
@@ -124,6 +129,13 @@ class Win32:
 
     def is_visible(self, hwnd) -> bool:
         return bool(self.user32.IsWindowVisible(hwnd))
+
+    def dpi_for_window(self, hwnd) -> int:
+        """창이 놓인 모니터의 DPI (100% = 96). 못 읽으면 96"""
+        try:
+            return int(self.user32.GetDpiForWindow(hwnd) or 0) or 96
+        except Exception:  # noqa: BLE001  (옛 Windows 에는 이 함수가 없음)
+            return 96
 
     def activate(self, hwnd) -> bool:
         """맨 앞으로 올리고 입력을 받게 해 봄. Windows 가 막으면(다른 프로그램이 앞에 있을 때) 억지로 하지 않음
@@ -203,96 +215,45 @@ def clamp_to_areas(geom, areas, min_visible=80):
     return None
 
 
-# ───────────────────────── 창 조작 (화면 JS 가 api.win(...) 으로 부름) ─────────────────────────
-class Host:
-    """창 조작. 트레이 스레드·화면(js_api) 스레드·1초 점검 스레드가 함께 부르므로 창 위치·끌기 상태는 _lock 안에서만 바꿈"""
+# ───────────────────────── 창 하나의 끌기·크기 바꾸기 ─────────────────────────
+class WindowDrag:
+    """창 하나를 끌어 옮기고 크기를 바꾸는 부분. 캘린더(Host)와 스티커 메모 창(sticky_windows.StickyWindow)이 같이 씀.
+    쓰는 쪽이 self.w32 · self.hwnd 를 채우고 _init_drag() 를 부른다. 창 위치·끌기 상태는 _lock 안에서만 바꿈.
+
+    화면(JS)과의 약속: begin_drag(dpr, seq) → 끌기 번호, drag_to(dx, dy, 번호, n) / resize_drag(방향, dx, dy, 번호, n),
+    end_drag(번호). dx·dy 는 시작점에서 움직인 거리(화면 px), n 은 이동 순번(늦게 온 옛 이동 거르기)."""
     MIN_W, MIN_H = 480, 360
     STALE_DRAG_SEC = 10.0   # 끌기 신호가 이만큼 끊기면(놓은 신호를 놓친 경우) 자동 점검을 다시 시작
-    PEEK_SEC = 5.0          # 트레이로 꺼냈는데 입력을 못 받았을 때 앞에 보여 두는 시간
-    SHELL_CLASSES = ("Shell_TrayWnd", "Shell_SecondaryTrayWnd", "NotifyIconOverflowWindow",
-                     "TopLevelWindowForOverflowXamlIsland", "Xaml_WindowedPopupClass")
+    _label = "창"
 
-    def __init__(self, api: CalendarAPI):
-        self.api = api
-        self.w32 = Win32()
-        self.hwnd = 0
-        self.window = None
-        self._init_state()
-
-    def _init_state(self):
+    def _init_drag(self):
         self._lock = threading.RLock()
-        self._drag = None          # (시작 위치, 배율, 작업 영역) — 끌기 번호가 맞을 때만 씀
+        self._drag = None          # (시작 위치, 배율) — 끌기 번호가 맞을 때만 씀
         self._drag_id = 0
         self._begin_seq = 0.0      # 화면이 보낸 마지막 시작 순번
         self._move_n = -1          # 이번 끌기에서 마지막으로 적용한 이동 순번
         self._dragging = False     # True 동안 1초 점검이 창을 건드리지 않음
         self._drag_ts = 0.0
-        self._peek_until = 0.0
         self._dpr = 1.5
-        self.visible = True
 
-    # -- 시작 시 배치
-    def setup(self):
-        for _ in range(50):
-            self.hwnd = self.w32.find(TITLE)
-            if self.hwnd:
-                break
-            time.sleep(0.1)
-        if not self.hwnd:
-            log.error("캘린더 창을 찾지 못했습니다.")
-            return
-        self.w32.hide_from_taskbar(self.hwnd)
-        p = self.api.get_prefs()
-        areas = self.w32.work_areas()
-        geom = None
-        if p.get("w") and p.get("h") and p.get("x") is not None and p.get("y") is not None \
-                and int(p["x"]) > MINIMIZED_XY and int(p["y"]) > MINIMIZED_XY:
-            geom = clamp_to_areas((p["x"], p["y"], p["w"], p["h"]), areas)
-        if geom is None:
-            mon = min(int(p.get("monitor", 0)), len(areas) - 1)
-            geom = initial_geometry(areas[mon], p.get("fraction", 0.66), p.get("anchor", "right"))
-        self.w32.place(self.hwnd, *keep_bar_on_screen(geom, areas, bar_px(self._dpr)))
-        self.set_opacity(p.get("opacity", 0.92))
-        self.w32.to_bottom(self.hwnd)
-        threading.Thread(target=self._keep_on_desktop, daemon=True).start()
+    # -- 창마다 다른 값 (실제 픽셀)
+    def _bar(self, dpr=None) -> int:
+        """위쪽 막대(창을 잡는 곳) 높이"""
+        return bar_px(dpr)
 
-    def _keep_on_desktop(self):
-        """1초마다 _tick"""
-        while True:
-            time.sleep(1.0)
-            try:
-                self._tick()
-            except Exception as e:  # noqa: BLE001
-                log.debug("keep_on_desktop: %s", e)
+    def _bar_visible(self, dpr=None) -> int:
+        """막대 가로로 화면 안에 남길 길이"""
+        return BAR_VISIBLE
 
-    def _tick(self):
-        """최소화되면 되살리고, 화면 밖이면 되돌리고, 바탕화면을 보는 중·트레이로 꺼낸 직후면 위로, 아니면 맨 아래로"""
-        with self._lock:
-            if not self.hwnd or not self.visible:
-                return
-            if self._dragging:
-                if time.monotonic() - self._drag_ts < self.STALE_DRAG_SEC:
-                    return
-                log.info("끌기 신호가 끊겨 자동 점검을 다시 시작합니다.")
-                self._dragging = False         # _drag 는 남겨 둠: 버튼을 누른 채 멈췄던 거면 다음 이동에서 이어짐
-            self._restore_if_hidden()
-            self._fix_offscreen()
-            fg, cls = self.w32.foreground_class()
-            if fg == self.hwnd:
-                self._peek_until = 0.0         # 캘린더를 쓰는 중 → 다른 창을 누를 때까지 그대로
-                return
-            peeking = time.monotonic() < self._peek_until
-            if peeking and cls not in self.SHELL_CLASSES:
-                # 트레이 팝업이 닫히고 처음 앞에 온 창을 기준으로 삼고, 그 뒤 다른 창으로 바뀌면(사용자가 누름) 끝냄
-                if self._peek_from is None:
-                    self._peek_from = fg
-                elif fg != self._peek_from:
-                    peeking = False
-            if cls in DESKTOP_CLASSES or peeking:
-                self.w32.to_top_noactivate(self.hwnd)   # Win+D / 바탕화면 클릭 / 트레이로 막 꺼냄 → 보이게
-            else:
-                self._peek_until = 0.0         # 다른 창을 눌렀거나 시간이 지남 → 다시 바탕화면 쪽으로
-                self.w32.to_bottom(self.hwnd)
+    def _min_size(self, dpr=None) -> tuple[int, int]:
+        return self.MIN_W, self.MIN_H
+
+    def _save(self):
+        """지금 위치·크기를 저장 (쓰는 쪽에서 정함)"""
+        return False
+
+    def _keep(self, geom, areas, dpr=None):
+        return keep_bar_on_screen(geom, areas, self._bar(dpr), self._bar_visible(dpr))
 
     def _restore_if_hidden(self):
         if self.w32.is_minimized(self.hwnd) or not self.w32.is_visible(self.hwnd):
@@ -310,53 +271,21 @@ class Host:
         cur = self._normal_rect()
         if cur is None:
             return
-        fixed = keep_bar_on_screen(cur, self.w32.work_areas(), bar_px(self._dpr))
+        fixed = self._keep(cur, self.w32.work_areas(), self._dpr)
         if tuple(fixed) != cur:
-            log.info("캘린더 창이 화면 밖에 있어 되돌립니다: %s → %s", cur, fixed)
+            log.info("%s이 화면 밖에 있어 되돌립니다: %s → %s", self._label, cur, fixed)
             self.w32.place(self.hwnd, *fixed)
             self._save()
 
-    def peek(self):
-        """잠깐 맨 앞으로 꺼냄 (트레이 클릭·되돌리기). 캘린더를 누르면 계속 쓰고, 다른 창을 누르면 다시 바탕화면 쪽으로"""
-        with self._lock:
-            if not self.hwnd:
-                return False
-            if not self.visible:
-                self.visible = True
-                if self.window:
-                    self.window.show()
-            self._restore_if_hidden()
-            fg, cls = self.w32.foreground_class()
-            self._peek_from = None if cls in self.SHELL_CLASSES else fg   # 트레이 팝업은 곧 닫히므로 기준 아님
-            self._peek_until = time.monotonic() + self.PEEK_SEC
-            try:
-                ok = self.w32.activate(self.hwnd)
-            except Exception as e:  # noqa: BLE001
-                log.debug("peek: %s", e)
-                ok = False
-            if ok:
-                self._peek_until = 0.0   # 입력을 받는 앞 창이 됨 → 다른 창을 누르면 바로 뒤로 (_tick)
-            return ok
-
-    _peek_from = None
-
-    def _save(self):
-        r = self._normal_rect()
-        if r is None:
+    def _drag_paused(self) -> bool:
+        """끄는 중이면 True (자동 점검이 창을 건드리면 안 됨). 끌기 신호가 오래 끊겼으면 풀고 False"""
+        if not self._dragging:
             return False
-        x, y, w, h = r
-        self.api.set_prefs({"x": x, "y": y, "w": w, "h": h})
-        return True
-
-    # -- JS 에서 부르는 것들
-    def set_opacity(self, alpha=0.92):
-        if not self.hwnd:
-            return False
-        try:
-            return self.w32.set_alpha(self.hwnd, alpha)
-        except (TypeError, ValueError, OSError) as e:
-            log.debug("set_opacity: %s", e)
-            return False
+        if time.monotonic() - self._drag_ts < self.STALE_DRAG_SEC:
+            return True
+        log.info("끌기 신호가 끊겨 자동 점검을 다시 시작합니다.")
+        self._dragging = False             # _drag 는 남겨 둠: 버튼을 누른 채 멈췄던 거면 다음 이동에서 이어짐
+        return False
 
     def begin_drag(self, dpr=1.0, seq=None):
         """끌기 시작. 끌기 번호를 돌려줌 — 화면은 이 번호를 drag_to·resize_drag·end_drag 에 넘김 (늦게 온 지난 요청 거르기).
@@ -406,7 +335,7 @@ class Host:
             if not d:
                 return False
             (x, y, w, h), s, areas = d
-            self.w32.place(self.hwnd, *keep_bar_on_screen((x + dx * s, y + dy * s, w, h), areas, bar_px(s)))
+            self.w32.place(self.hwnd, *self._keep((x + dx * s, y + dy * s, w, h), areas, s))
             return True
 
     def resize_drag(self, direction, dx, dy, token=None, n=None):
@@ -416,15 +345,17 @@ class Host:
                 return False
             (x, y, w, h), s, areas = d
             dx, dy = dx * s, dy * s
+            min_w, min_h = self._min_size(s)
             nx, ny, nw, nh = x, y, w, h
+            direction = str(direction or "")
             if "e" in direction:
-                nw = max(self.MIN_W, w + dx)
+                nw = max(min_w, w + dx)
             if "s" in direction:
-                nh = max(self.MIN_H, h + dy)
+                nh = max(min_h, h + dy)
             if "w" in direction:
-                nw = max(self.MIN_W, w - dx)
+                nw = max(min_w, w - dx)
                 nx = x + (w - nw)
-            self.w32.place(self.hwnd, *keep_bar_on_screen((nx, ny, nw, nh), areas, bar_px(s)))
+            self.w32.place(self.hwnd, *self._keep((nx, ny, nw, nh), areas, s))
             return True
 
     def end_drag(self, token=None):
@@ -433,8 +364,183 @@ class Host:
                 return False          # 이미 끝난 끌기·지난 끌기의 늦은 신호 → 위치를 다시 저장하지 않음
             self._dragging = False
             self._drag = None
-            self._save()              # 맨 아래로 보내기는 1초 점검이 함 (캘린더를 쓰는 중이면 그대로 둠)
+            self._save()              # 맨 아래로 보내기는 1초 점검이 함 (쓰는 중인 창은 그대로 둠)
             return True
+
+
+# ───────────────────────── 창 조작 (화면 JS 가 api.win(...) 으로 부름) ─────────────────────────
+class Host(WindowDrag):
+    """캘린더 창 조작 + 스티커 메모 창과의 겹침 순서.
+    트레이 스레드·화면(js_api) 스레드·1초 점검 스레드가 함께 부르므로 창 위치·끌기 상태는 _lock 안에서만 바꿈"""
+    PEEK_SEC = 5.0          # 트레이로 꺼냈는데 입력을 못 받았을 때 앞에 보여 두는 시간
+    SHELL_CLASSES = ("Shell_TrayWnd", "Shell_SecondaryTrayWnd", "NotifyIconOverflowWindow",
+                     "TopLevelWindowForOverflowXamlIsland", "Xaml_WindowedPopupClass")
+    _label = "캘린더 창"
+    _sticky = None          # sticky_windows.StickyManager (run 에서 붙임). 테스트 때는 None
+
+    def __init__(self, api: CalendarAPI):
+        self.api = api
+        self.w32 = Win32()
+        self.hwnd = 0
+        self.window = None
+        self._init_state()
+
+    def _init_state(self):
+        self._init_drag()
+        self._peek_until = 0.0
+        self._note_peek_until = 0.0    # '스티커 메모 모두 앞으로' 로 꺼낸 메모 창을 앞에 보여 두는 끝 시각
+        self._note_peek_from = None
+        self._note_peek_hold = False   # 꺼낸 뒤 메모 창을 쓰는 중 → 다른 창을 누를 때까지 그대로
+        self.visible = True
+
+    # -- 시작 시 배치
+    def setup(self):
+        for _ in range(50):
+            self.hwnd = self.w32.find(TITLE)
+            if self.hwnd:
+                break
+            time.sleep(0.1)
+        if not self.hwnd:
+            log.error("캘린더 창을 찾지 못했습니다.")
+            return
+        self.w32.hide_from_taskbar(self.hwnd)
+        p = self.api.get_prefs()
+        areas = self.w32.work_areas()
+        geom = None
+        if p.get("w") and p.get("h") and p.get("x") is not None and p.get("y") is not None \
+                and int(p["x"]) > MINIMIZED_XY and int(p["y"]) > MINIMIZED_XY:
+            geom = clamp_to_areas((p["x"], p["y"], p["w"], p["h"]), areas)
+        if geom is None:
+            mon = min(int(p.get("monitor", 0)), len(areas) - 1)
+            geom = initial_geometry(areas[mon], p.get("fraction", 0.66), p.get("anchor", "right"))
+        self.w32.place(self.hwnd, *self._keep(geom, areas, self._dpr))
+        self.set_opacity(p.get("opacity", 0.92))
+        self.w32.to_bottom(self.hwnd)
+        threading.Thread(target=self._keep_on_desktop, daemon=True).start()
+
+    def _keep_on_desktop(self):
+        """1초마다 _tick"""
+        while True:
+            time.sleep(1.0)
+            try:
+                self._tick()
+            except Exception as e:  # noqa: BLE001
+                log.debug("keep_on_desktop: %s", e)
+
+    def _tick(self):
+        """최소화되면 되살리고, 화면 밖이면 되돌리고, 바탕화면을 보는 중·트레이로 꺼낸 직후면 위로, 아니면 맨 아래로.
+        스티커 메모 창은 늘 캘린더 바로 위: 내릴 때는 메모 먼저 → 캘린더, 올릴 때는 캘린더 먼저 → 메모.
+        메모끼리는 올리든 내리든 같은 순서(나중에 연 것이 위). 입력을 받는 중인 창(캘린더든 메모든)은 건드리지 않음."""
+        mgr = self._sticky
+        with self._lock:
+            shown = bool(self.hwnd) and self.visible
+            cal = shown and not self._drag_paused()    # 끄는 중인 캘린더는 건드리지 않음 (메모 순서는 그대로 맞춤)
+            if not cal and mgr is None:
+                return
+            if cal:
+                self._restore_if_hidden()
+                self._fix_offscreen()
+            fg, cls = self.w32.foreground_class()
+            notes = mgr.tick(fg) if mgr is not None else []   # 입력을 받는 중·끄는 중인 메모 창은 빠져 있음
+            now = time.monotonic()
+            on_desktop = cls in DESKTOP_CLASSES
+            cal_z = ""                         # "top" | "bottom" | ""(그대로 둠)
+            if cal:
+                if fg == self.hwnd:
+                    self._peek_until = 0.0     # 캘린더를 쓰는 중 → 다른 창을 누를 때까지 그대로
+                else:
+                    peeking = now < self._peek_until
+                    if peeking and cls not in self.SHELL_CLASSES:
+                        # 트레이 팝업이 닫히고 처음 앞에 온 창을 기준으로 삼고, 그 뒤 다른 창으로 바뀌면(사용자가 누름) 끝냄
+                        if self._peek_from is None:
+                            self._peek_from = fg
+                        elif fg != self._peek_from:
+                            peeking = False
+                    if on_desktop or peeking:
+                        cal_z = "top"          # Win+D / 바탕화면 클릭 / 트레이로 막 꺼냄 → 보이게
+                    else:
+                        self._peek_until = 0.0   # 다른 창을 눌렀거나 시간이 지남 → 다시 바탕화면 쪽으로
+                        cal_z = "bottom"
+            if cal_z == "top":
+                self.w32.to_top_noactivate(self.hwnd)
+            if mgr is not None:
+                # 캘린더가 앞에 있으면(쓰는 중·끄는 중 포함) 메모도 그 위에 보이게 — 아니면 캘린더 뒤에 가려짐
+                fg_note = mgr.owns(fg)
+                up = on_desktop or cal_z == "top" or (shown and fg == self.hwnd)
+                up = self._notes_peeking(fg, cls, fg_note, now) or up
+                if up and fg_note:
+                    for h in notes:                    # 쓰는 중인 메모는 맨 위 그대로, 나머지는 그 바로 뒤에
+                        self.w32.to_behind(h, fg)
+                elif up:
+                    for h in notes:
+                        self.w32.to_top_noactivate(h)
+                else:
+                    for h in reversed(notes):          # 거꾸로 내려야 올릴 때와 같은 순서가 됨
+                        self.w32.to_bottom(h)
+            if cal_z == "bottom":
+                self.w32.to_bottom(self.hwnd)
+
+    def _notes_peeking(self, fg, cls, fg_is_note: bool, now: float) -> bool:
+        """'스티커 메모 모두 앞으로' 로 꺼낸 상태인지. 캘린더 꺼내기(peek)와 같은 규칙:
+        메모 창을 쓰는 동안은 그대로, 다른 창을 누르거나(입력을 못 받았으면) PEEK_SEC 가 지나면 끝"""
+        if fg_is_note:
+            if self._note_peek_hold or now < self._note_peek_until:
+                self._note_peek_hold, self._note_peek_until = True, 0.0
+            return self._note_peek_hold
+        if self._note_peek_hold:
+            self._note_peek_hold = False       # 메모를 쓰다가 다른 창을 누름
+            return False
+        peeking = now < self._note_peek_until
+        if peeking and cls not in self.SHELL_CLASSES:
+            if self._note_peek_from is None:
+                self._note_peek_from = fg
+            elif fg != self._note_peek_from:
+                peeking = False
+        if not peeking:
+            self._note_peek_until = 0.0
+        return peeking
+
+    def peek(self):
+        """잠깐 맨 앞으로 꺼냄 (트레이 클릭·되돌리기). 캘린더를 누르면 계속 쓰고, 다른 창을 누르면 다시 바탕화면 쪽으로"""
+        with self._lock:
+            if not self.hwnd:
+                return False
+            if not self.visible:
+                self.visible = True
+                if self.window:
+                    self.window.show()
+            self._restore_if_hidden()
+            fg, cls = self.w32.foreground_class()
+            self._peek_from = None if cls in self.SHELL_CLASSES else fg   # 트레이 팝업은 곧 닫히므로 기준 아님
+            self._peek_until = time.monotonic() + self.PEEK_SEC
+            try:
+                ok = self.w32.activate(self.hwnd)
+            except Exception as e:  # noqa: BLE001
+                log.debug("peek: %s", e)
+                ok = False
+            if ok:
+                self._peek_until = 0.0   # 입력을 받는 앞 창이 됨 → 다른 창을 누르면 바로 뒤로 (_tick)
+            return ok
+
+    _peek_from = None
+
+    def _save(self):
+        r = self._normal_rect()
+        if r is None:
+            return False
+        x, y, w, h = r
+        self.api.set_prefs({"x": x, "y": y, "w": w, "h": h})
+        return True
+
+    # -- JS 에서 부르는 것들
+    def set_opacity(self, alpha=0.92):
+        if not self.hwnd:
+            return False
+        try:
+            return self.w32.set_alpha(self.hwnd, alpha)
+        except (TypeError, ValueError, OSError) as e:
+            log.debug("set_opacity: %s", e)
+            return False
 
     def _reset_for_move(self):
         """되돌리기·모니터 옮기기 전에: 남은 끌기를 무효로 하고, 숨겨졌거나 최소화돼 있으면 되살림"""
@@ -506,20 +612,77 @@ class Host:
             self.window.destroy()
         return True
 
+    def _eval(self, js: str) -> bool:
+        """캘린더 화면에서 JS 한 줄 실행 (창이 없거나 닫히는 중이면 False)"""
+        if not self.window:
+            return False
+        try:
+            self.window.evaluate_js(js)
+            return True
+        except Exception as e:  # noqa: BLE001
+            log.debug("evaluate_js: %s", e)
+            return False
+
     def settings_changed(self):
-        """설정 창에서 저장한 뒤: 화면이 메모 기능 상태 등을 다시 읽음"""
-        if self.window:
-            try:
-                self.window.evaluate_js("window.calendarSettingsChanged && window.calendarSettingsChanged()")
-            except Exception:
-                pass
+        """설정 창에서 저장한 뒤: 화면이 설정을 다시 읽어 그림"""
+        self._eval("window.calendarSettingsChanged && window.calendarSettingsChanged()")
 
     def refresh(self):
-        if self.window:
+        self._eval("window.calendarRefresh && window.calendarRefresh()")
+
+    # -- 스티커 메모
+    def notes_changed(self, note_id=None, source="", sync=True):
+        """스티커 메모가 바뀜 (CalendarAPI 가 잠금 밖에서 부름). 창을 여닫는 일은 느리므로 따로 돌리고 바로 돌아감.
+        source: 바꾼 쪽 — "calendar"(캘린더 메모 탭) · "note:번호"(그 메모 창) · "tray" · "window-closed"
+        sync: 창을 열거나 닫을 일이 있을 수 있는 변경인지 (글·색만 바뀐 자동 저장은 False)"""
+        threading.Thread(target=self._notes_changed, args=(note_id, source, sync), daemon=True).start()
+        return True
+
+    def _notes_changed(self, note_id, source, sync=True):
+        try:
+            mgr = self._sticky
+            if mgr is not None:
+                opened = (mgr.sync() or set()) if sync else set()   # 붙인 메모 ↔ 열린 창 맞추기
+                mgr.notify(note_id, source, skip=opened)   # 그 메모 창이 다시 읽게 (바꾼 창·방금 연 창은 빼고)
+            if source != "calendar":             # 캘린더가 바꾼 것은 캘린더가 이미 알고 있음
+                try:
+                    nid = int(note_id)
+                except (TypeError, ValueError):
+                    nid = 0
+                self._eval(f"window.stickyNotesChanged && window.stickyNotesChanged({nid})")
+        except Exception as e:  # noqa: BLE001
+            log.warning("스티커 메모 창을 맞추지 못했습니다: %s", e)
+
+    def new_sticky_note(self):
+        """트레이 '새 스티커 메모': 빈 메모를 만들어 바로 바탕화면에 붙임 (창은 notes_changed 가 엶)"""
+        mgr = self._sticky
+        if mgr is not None:
+            return bool(mgr.new_note().get("ok"))
+        return bool(self.api._note_create({"pinned": True}, "tray").get("ok"))
+
+    def notes_to_front(self):
+        """트레이 '스티커 메모 모두 앞으로': 붙인 메모 창을 잠깐 맨 앞으로 (캘린더 꺼내기와 같은 규칙).
+        붙인 메모가 없으면 캘린더를 보이고 메모 탭을 엶."""
+        mgr = self._sticky
+        hwnds = mgr.hwnds() if mgr is not None else []
+        if not hwnds:
+            self.show()
+            self._eval("window.stickyOpenNote && window.stickyOpenNote(0)")
+            return False
+        with self._lock:
+            fg, cls = self.w32.foreground_class()
+            self._note_peek_from = None if cls in self.SHELL_CLASSES else fg
+            self._note_peek_until = time.monotonic() + self.PEEK_SEC
+            self._note_peek_hold = False
+            for h in hwnds:
+                if self.w32.is_minimized(h) or not self.w32.is_visible(h):
+                    self.w32.restore_noactivate(h)
+                self.w32.to_top_noactivate(h)
             try:
-                self.window.evaluate_js("window.calendarRefresh && window.calendarRefresh()")
-            except Exception:
-                pass
+                self.w32.activate(hwnds[-1])     # 입력을 받게 되면 _tick 이 '쓰는 중'으로 보고 그대로 둠
+            except Exception as e:  # noqa: BLE001
+                log.debug("notes_to_front: %s", e)
+        return True
 
 
 # ───────────────────────── 트레이 아이콘 ─────────────────────────
@@ -544,6 +707,9 @@ def start_tray(host: Host, on_quit):
         log.warning("pystray 가 없어 트레이 아이콘 없이 실행합니다.")
         return None
     menu = pystray.Menu(
+        pystray.MenuItem("새 스티커 메모", lambda: host.new_sticky_note()),
+        pystray.MenuItem("스티커 메모 모두 앞으로", lambda: host.notes_to_front()),
+        pystray.Menu.SEPARATOR,
         pystray.MenuItem("캘린더 보이기", lambda: host.show(), default=True),
         pystray.MenuItem("캘린더 숨기기", lambda: host.hide()),
         pystray.MenuItem("오른쪽 2/3 로 되돌리기", lambda: host.snap("right")),
@@ -556,6 +722,97 @@ def start_tray(host: Host, on_quit):
     return icon
 
 
+# ───────────────────────── 끝낼 때 정리 ─────────────────────────
+class Shutdown:
+    """프로그램을 끝낼 때의 정리 — 트레이 아이콘 · 오늘 할 일 정리 · 설정 창 · 스티커 메모 창.
+    트레이 '끝내기'·업데이트 설치(quit)와 캘린더 창이 닫힐 때(main_closed, Alt+F4 등)가 같이 쓰고, 정리는 한 번만 함.
+    스티커 메모 창은 '끝내는 중' 표시를 먼저 해서, 이때 닫히는 창이 '바탕화면에서 떼기'로 처리되지 않게 함."""
+    WAIT = 5.0     # 다른 스레드가 정리하는 중이면 끝나기를 기다리는 시간(초)
+
+    def __init__(self, host, window=None, close_settings=None):
+        self.host = host
+        self.window = window
+        self._close_settings = close_settings
+        self._lock = threading.Lock()
+        self._done = False
+        self._main_closed = False
+
+    def _mark_notes_quitting(self):
+        mgr = getattr(self.host, "_sticky", None)
+        if mgr is not None:
+            mgr.begin_quit()
+
+    def cleanup(self, icon=None) -> bool:
+        """정리. 실제로 정리했으면 True, 이미 했으면(다른 스레드가 하는 중이면 끝난 뒤) False"""
+        self._mark_notes_quitting()
+        if not self._lock.acquire(timeout=self.WAIT):
+            return False
+        try:
+            if self._done:
+                return False
+            self._done = True
+            host = self.host
+            steps = (
+                ("트레이 아이콘", lambda: self._stop(icon or getattr(host, "_tray", None))),
+                ("오늘 할 일 정리", lambda: self._stop(getattr(host, "_plan", None))),
+                ("설정 창", self._settings),       # 설정 창이 열려 있으면 함께 닫음
+                ("스티커 메모 창", self._notes),   # 붙임 상태는 그대로 — 다음에 켜면 다시 나옴
+            )
+            for name, step in steps:
+                try:
+                    step()
+                except Exception as e:  # noqa: BLE001  (하나가 실패해도 나머지는 정리)
+                    log.warning("끝낼 때 정리하지 못했습니다(%s): %s", name, e)
+            return True
+        finally:
+            self._lock.release()
+
+    @staticmethod
+    def _stop(thing):
+        if thing:
+            thing.stop()
+
+    def _settings(self):
+        if self._close_settings is not None:
+            self._close_settings()
+            return
+        from . import settings_window
+        settings_window.close_open()
+
+    def _notes(self):
+        mgr = getattr(self.host, "_sticky", None)
+        if mgr is not None:
+            mgr.close_all()
+
+    def quit(self, icon=None):
+        """트레이 '끝내기' · 업데이트 설치 직전: 정리한 뒤 캘린더 창을 닫음 (이미 닫혔으면 닫지 않음)"""
+        try:
+            self.cleanup(icon)
+        finally:
+            if not self._main_closed and self.window is not None:
+                try:
+                    self.window.destroy()
+                except Exception as e:  # noqa: BLE001  (그 사이 닫혔을 수 있음)
+                    log.debug("캘린더 창 닫기: %s", e)
+
+    def main_closed(self, *_):
+        """캘린더 창이 닫히는 중·닫힘 (Alt+F4 등). 신호를 알리는 스레드를 붙잡지 않게 표시만 하고 정리는 따로 돌림
+        — 여기서 바로 다른 창을 닫으면, 이 신호가 끝나기를 기다리는 화면 스레드와 서로 멈출 수 있음."""
+        self._main_closed = True
+        self._mark_notes_quitting()
+        threading.Thread(target=self.cleanup, daemon=True).start()
+
+    def watch(self):
+        """캘린더 창의 닫힘 신호에 main_closed 를 검"""
+        events = getattr(self.window, "events", None)
+        for name in ("closing", "closed"):
+            try:
+                event = getattr(events, name)
+                event += self.main_closed
+            except Exception as e:  # noqa: BLE001  (판에 따라 없는 신호가 있을 수 있음)
+                log.debug("%s 이벤트를 걸지 못했습니다: %s", name, e)
+
+
 # ───────────────────────── 실행 ─────────────────────────
 def run(settings, with_watch: bool = False):
     if os.name != "nt":
@@ -564,11 +821,14 @@ def run(settings, with_watch: bool = False):
         import webview
     except ImportError as e:
         raise SystemExit("pywebview 가 없습니다. 1_설치하기.bat 을 다시 실행하세요.") from e
+    from .. import sticky_examples
     from ..storage import Storage
 
     Win32.dpi_aware()
     data_dir = Path(settings.db_path).parent
-    api = CalendarAPI(Storage(settings.db_path), data_dir / "calendar_prefs.json")
+    storage = Storage(settings.db_path)
+    sticky_examples.seed(storage)   # 메모를 한 번도 쓴 적 없는 PC 면 예시 메모를 한 번 넣음 (화면이 뜨기 전에)
+    api = CalendarAPI(storage, data_dir / "calendar_prefs.json")
     host = Host(api)
     api._host = host
 
@@ -581,21 +841,19 @@ def run(settings, with_watch: bool = False):
     )
     host.window = window
 
-    def on_quit(icon=None):
-        try:
-            if icon:
-                icon.stop()
-            if getattr(host, "_plan", None):
-                host._plan.stop()
-            from . import settings_window
-            settings_window.close_open()   # 설정 창이 열려 있으면 함께 닫음
-        finally:
-            window.destroy()
-
+    shutdown = Shutdown(host, window)
+    shutdown.watch()               # 캘린더 창을 직접 닫아도(Alt+F4) 트레이·메모 창이 남지 않게
+    on_quit = shutdown.quit
     host._on_quit = on_quit
 
     def started():
         host.setup()
+        try:   # 바탕화면에 붙여 둔 스티커 메모 창 (실패해도 캘린더는 그대로 씀)
+            from .sticky_windows import StickyManager
+            host._sticky = StickyManager(api, host)
+            host._sticky.sync(initial=True)
+        except Exception as e:  # noqa: BLE001
+            log.error("스티커 메모 창을 열지 못했습니다: %s", e)
         host._tray = start_tray(host, on_quit)
         if with_watch:
             api._watch_on_change = host.refresh   # 시작이 실패해도 [감시 다시 시작]으로 켤 수 있게
@@ -611,3 +869,4 @@ def run(settings, with_watch: bool = False):
             log.error("오늘 할 일 정리를 시작하지 못했습니다: %s", e)
 
     webview.start(started, gui="edgechromium", debug=bool(os.getenv("CAL_DEBUG")))
+    shutdown.cleanup()             # 창이 모두 닫힌 뒤: 아직 정리 중이면 기다리고, 안 했으면 여기서 함

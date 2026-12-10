@@ -12,7 +12,7 @@ NODE = shutil.which("node")
 
 
 @pytest.mark.skipif(NODE is None, reason="node 가 없는 PC")
-@pytest.mark.parametrize("name", ["calendar.html", "settings.html"])
+@pytest.mark.parametrize("name", ["calendar.html", "settings.html", "sticky.html"])
 def test_inline_script_has_valid_syntax(tmp_path, name):
     html = (ROOT / "app" / "desktop_calendar" / name).read_text(encoding="utf-8")
     scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, flags=re.S)

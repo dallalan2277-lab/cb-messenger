@@ -37,7 +37,6 @@ def _data(**over):
         "skip": {"keywords": " 식단 , ,급식", "min_chars": "5"},
         "archive": {"local_on": True, "local_dir": "C:\\기록", "gdrive_on": False, "gdrive_dir": "",
                     "gdrive_redact": True, "format": "md", "summary_on": False},
-        "memo": {"enabled": True, "read_mode": "ocr"},
         "mail": {"on": False, "account": "", "interval": "5"},
         "notify": {"on": True, "scope": "school", "high_only": False, "eztalk": True, "mail": False, "sound": False,
                    "preview": False, "quiet": True, "quiet_start": "22:00", "quiet_end": "08:00"},
@@ -54,8 +53,8 @@ def test_load_has_every_section_and_no_secrets(tmp_path, env):
     (tmp_path / "prefs.json").write_text(json.dumps({"theme": "light"}), encoding="utf-8")
     r = _api(tmp_path, in_calendar=True).load()
     assert r["theme"] == "light" and r["in_calendar"] is True
-    assert {"models", "skip", "archive", "memo", "mail", "notify", "school", "providers", "model_hints"} <= set(r)
-    assert r["memo"] == {"enabled": True, "read_mode": "ocr"}
+    assert {"models", "skip", "archive", "mail", "notify", "sticky", "school", "providers", "model_hints"} <= set(r)
+    assert "memo" not in r                                       # 옛 메모 설정 칸은 없앰
     assert [p["id"] for p in r["providers"]][:2] == ["chatgpt_plan", "claude_cli"]
     assert r["mail"]["password_saved"] is False
     assert "password" not in json.dumps(r).replace("password_saved", "")   # 비밀번호 값은 어디에도 없음
@@ -78,7 +77,7 @@ def test_save_writes_same_keys_as_old_dialog(tmp_path, env):
     assert env["AI_FALLBACK"] == "claude_cli:opus" and env["AI_REASONING"] == "low"
     assert env["SKIP_AI_KEYWORDS"] == "식단,급식" and env["SKIP_AI_MIN_CHARS"] == "5"
     assert env["ARCHIVE_LOCAL"] == "true" and env["ARCHIVE_FORMAT"] == "md" and env["ARCHIVE_SUMMARY"] == "false"
-    assert env["MEMO_ENABLED"] == "true" and env["MEMO_READ_MODE"] == "ocr"
+    assert not [k for k in env if k.startswith("MEMO_")]         # 옛 메모 설정은 더 쓰지 않음
     assert env["MAIL_ENABLED"] == "false" and env["MAIL_INTERVAL_MIN"] == "5"
     assert env["NOTIFY_SOURCES"] == "eztalk" and env["NOTIFY_QUIET_START"] == "22:00"
     assert env["SCHOOL_NAME"] == "가상초등학교" and env["SCHOOL_DUTIES"] == "3학년 2반 담임, 정보부"
@@ -87,13 +86,6 @@ def test_save_writes_same_keys_as_old_dialog(tmp_path, env):
 
 def test_save_without_calendar_reports_not_restarted(tmp_path, env):
     assert _api(tmp_path).save(_data())["restarted"] is False
-
-
-def test_save_memo_settings_and_normalizes_bad_mode(tmp_path, env):
-    assert _api(tmp_path).save(_data(memo={"enabled": False, "read_mode": "image"}))["ok"] is True
-    assert env["MEMO_ENABLED"] == "false" and env["MEMO_READ_MODE"] == "image"
-    assert _api(tmp_path).save(_data(memo={"enabled": True, "read_mode": "unknown"}))["ok"] is True
-    assert env["MEMO_ENABLED"] == "true" and env["MEMO_READ_MODE"] == "ocr"
 
 
 def test_save_reports_why_watch_could_not_restart(tmp_path, env):
@@ -402,6 +394,33 @@ def test_calendar_open_settings_falls_back_to_separate_window(tmp_path, monkeypa
     assert api.open_settings() == {"ok": True, "inline": False}      # 창(host) 없이 = 따로 띄움
     assert started and started[0][-1] == "settings"
     assert api._usage_summary("2000-01-01") == []
+
+
+def test_sticky_settings_load_and_save(tmp_path, env, monkeypatch):
+    for key in ("STICKY_COLOR", "STICKY_SIZE", "STICKY_FONT"):
+        monkeypatch.delenv(key, raising=False)
+    assert _api(tmp_path).load()["sticky"] == {"color": "yellow", "size": "medium", "font": "medium"}
+    monkeypatch.setenv("STICKY_COLOR", "blue")
+    monkeypatch.setenv("STICKY_SIZE", "large")
+    monkeypatch.setenv("STICKY_FONT", "아무거나")
+    assert _api(tmp_path).load()["sticky"] == {"color": "blue", "size": "large", "font": "medium"}
+
+    assert _api(tmp_path).save(_data())["ok"] is True
+    assert not [k for k in env if k.startswith("STICKY_")]       # 메모 탭 값이 안 오면 기존 값을 건드리지 않음
+    data = _data()
+    data["sticky"] = {"color": "green", "size": "small", "font": "large"}
+    assert _api(tmp_path).save(data)["ok"] is True
+    assert (env["STICKY_COLOR"], env["STICKY_SIZE"], env["STICKY_FONT"]) == ("green", "small", "large")
+    data["sticky"] = {"color": "red\nAI_ANALYZE=fake", "size": 3, "font": None}
+    assert _api(tmp_path).save(data)["ok"] is True                # 모르는 값은 원래 기본값으로 (.env 에 끼워 넣지 못함)
+    assert (env["STICKY_COLOR"], env["STICKY_SIZE"], env["STICKY_FONT"]) == ("yellow", "medium", "medium")
+    env.clear()
+    data["sticky"] = {"color": " Pink "}                          # 온 칸만 고침 (앞뒤 빈칸·대문자는 맞춰 줌), 안 온 칸은 그대로
+    assert _api(tmp_path).save(data)["ok"] is True
+    assert env["STICKY_COLOR"] == "pink" and "STICKY_SIZE" not in env and "STICKY_FONT" not in env
+    data["sticky"] = "깨진 값"
+    env.clear()
+    assert _api(tmp_path).save(data)["ok"] is True and not [k for k in env if k.startswith("STICKY_")]
 
 
 def test_plan_settings_load_and_save(tmp_path, env, monkeypatch):

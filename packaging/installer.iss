@@ -42,6 +42,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "바탕화면에 아이콘 만들기"; GroupDescription: "추가 작업:"
 Name: "autostart"; Description: "Windows 에 로그인할 때 자동으로 켜기 (캘린더 + 쪽지·메일 감시)"; GroupDescription: "추가 작업:"
 
+[InstallDelete]
+; 옛 버전의 부품이 남지 않게, 프로그램 부품 폴더를 비운 뒤 새로 깖 (덮어쓰기만 하면 안 쓰는 옛 파일이 쌓임).
+; 사용자 자료(.env, data\)는 %LOCALAPPDATA%\cb-messenger-ai 에 따로 있어 지워지지 않음. {app} 자체는 지우지 않음
+Type: filesandordirs; Name: "{app}\_internal"
+
 [Files]
 Source: "dist\CBMessengerAI\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -68,6 +73,32 @@ Filename: "{app}\{#MyAppExe}"; Parameters: "calendar --watch"; Flags: nowait; Ch
 Filename: "{app}\{#MyAppExe}"; Parameters: "calendar"; Flags: nowait; Check: RelaunchNoWatch
 
 [Code]
+// 조용한 설치(캘린더의 [업데이트])는 캘린더가 아직 켜져 있을 때 시작됨. 설치 프로그램이 스스로 닫아 보려다
+// 안 되면 바로 포기(종료 코드 5)하므로, 먼저 '닫아 주세요' 신호를 보내고 꺼질 때까지 기다림 (강제로 끄지는 않음).
+function AppRunning(): Boolean;
+var
+  rc: Integer;
+begin
+  Result := Exec(ExpandConstant('{cmd}'),
+    '/c tasklist /NH /FI "IMAGENAME eq {#MyAppExe}" | find /I "{#MyAppExe}" >nul',
+    '', SW_HIDE, ewWaitUntilTerminated, rc) and (rc = 0);
+end;
+
+function InitializeSetup(): Boolean;
+var
+  i, rc: Integer;
+begin
+  Result := True;
+  if not WizardSilent then exit;      // 직접 설치할 때는 설치 화면이 닫으라고 안내함
+  if not AppRunning() then exit;
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM "{#MyAppExe}"', '', SW_HIDE, ewWaitUntilTerminated, rc);
+  for i := 1 to 40 do                 // 길어야 20초쯤. 그래도 안 꺼지면 예전처럼 설치를 포기함
+  begin
+    if not AppRunning() then break;
+    Sleep(500);
+  end;
+end;
+
 function RelaunchWatch(): Boolean;
 begin
   Result := WizardSilent and (ExpandConstant('{param:RELAUNCHMODE|watch}') <> 'nowatch');

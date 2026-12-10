@@ -5,7 +5,6 @@ import pytest
 
 from app.analyzer import Analyzer
 from app.config import Settings
-from app.desktop_calendar import api as calendar_api
 from app.desktop_calendar.api import CalendarAPI
 from app.llm.base import LLMProvider
 from app.models import Message
@@ -37,7 +36,6 @@ def setup(tmp_path, monkeypatch):
     settings = Settings()
     settings.calendar_auto_suggest = True
     settings.calendar_auto_confirm = False
-    settings.memo_enabled = True
     settings.analyze_model = "stub"
     settings.fallback_model = ""
     settings.skip_ai_min_chars = 0
@@ -47,13 +45,18 @@ def setup(tmp_path, monkeypatch):
     provider = StubProvider()
     storage = Storage(str(tmp_path / "test.db"))
     api = CalendarAPI(storage, tmp_path / "prefs.json")
-    monkeypatch.setattr(calendar_api, "get_settings", lambda reload=False: settings)
-    monkeypatch.setattr(calendar_api, "create_provider", lambda current, spec: provider)
     return settings, provider, storage, api
 
 
 def rows(storage):
     return storage.calendar_events(DAY, DAY, include_dismissed=True)
+
+
+def memo_event(storage, memo_id, **data):
+    """옛 메모에서 일정을 만들던 길(Storage 쪽만 남음): 빈 칸을 채워 그대로 부른다."""
+    event = {"title": "가상 연수", "date": DAY, "start_time": "", "end_time": "", "location": "", "note": ""}
+    event.update(data)
+    return storage.add_event_from_user(event, memo_id=memo_id)
 
 
 def message(external_id, body):
@@ -89,25 +92,13 @@ def test_changed_time_requires_confirmation_even_with_auto_confirm(setup):
     assert second["status"] == "suggested" and second["dup_of"] == first["id"]
 
 
-def test_memo_create_and_reanalyze_reuse_event(setup):
-    _, provider, storage, api = setup
-    first = api.memo_create({"mode": "text", "text": "가상 연수 안내", "kind": ""})
-    provider.event["title"] = "가상 연수 개최"
-    second = api.memo_create({"mode": "text", "text": "가상 연수 개최 소식", "kind": ""})
-    assert first["ok"] and second["ok"]
-    assert api.memo_reanalyze(second["memo"]["id"])["ok"]
-    assert len(rows(storage)) == 1
-    assert {s["ref_id"] for s in api.event_sources(rows(storage)[0]["id"])} == {
-        first["memo"]["id"], second["memo"]["id"]}
-
-
 def test_memo_to_event_merges_same_and_links_source(setup):
     _, _, storage, api = setup
     memo_id = storage.add_memo(title="가상 연수", summary="가상 메모 내용")
     event_id = storage.add_calendar_event(title="가상 연수 안내", date=DAY, start_time="15:00",
                                           status="dismissed", origin="ai")
-    result = api.memo_to_event(memo_id, {"title": "가상 연수 개최", "date": DAY,
-                                         "start_time": "15:00", "end_time": "16:00"})
+    result = memo_event(storage, memo_id, title="가상 연수 개최", start_time="15:00",
+                        end_time="16:00", note="가상 메모 내용")
     assert result["existed"] and result["id"] == event_id
     event = rows(storage)[0]
     assert (event["status"], event["end_time"], event["note"], event["memo_id"]) == (
@@ -121,7 +112,7 @@ def test_memo_to_event_creates_and_marks_related_suggestions(setup):
     memo_id = storage.add_memo(title="가상 연수")
     proposal = storage.add_calendar_event(title="가상 연수", date=DAY, start_time="15:00",
                                           status="suggested", origin="ai")
-    result = api.memo_to_event(memo_id, {"title": "가상 연수", "date": DAY, "start_time": "16:00"})
+    result = memo_event(storage, memo_id, start_time="16:00")
     assert result["existed"] is False and result["related"] == [proposal]
     events = {e["id"]: e for e in rows(storage)}
     assert events[result["id"]]["status"] == "confirmed"
@@ -134,7 +125,7 @@ def test_memo_to_event_multiple_same_candidates_create_new_event(setup):
     memo_id = storage.add_memo(title="가상 연수")
     first = storage.add_calendar_event(title="가상 연수", date=DAY, status="suggested", origin="ai")
     second = storage.add_calendar_event(title="가상 연수 안내", date=DAY, status="suggested", origin="manual")
-    result = api.memo_to_event(memo_id, {"title": "가상 연수", "date": DAY})
+    result = memo_event(storage, memo_id)
     assert not result["existed"] and result["related"] == [first]
     events = {e["id"]: e for e in rows(storage)}
     assert events[first]["dup_of"] == result["id"] and events[second]["dup_of"] is None
@@ -147,7 +138,7 @@ def test_user_event_transaction_rolls_back_if_link_fails(setup):
                          "BEGIN SELECT RAISE(ABORT, 'test failure'); END")
     storage.conn.commit()
     with pytest.raises(sqlite3.IntegrityError, match="test failure"):
-        api.memo_to_event(memo_id, {"date": DAY})
+        memo_event(storage, memo_id)
     assert rows(storage) == []
 
 

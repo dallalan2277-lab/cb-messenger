@@ -39,13 +39,15 @@ app/
   notify_policy.py          알림 결정(decide)·문구(toast_text)·방해금지
   notifier.py               win11toast 알림
   redact.py                 개인정보 가리기 (AI·드라이브로 보내기 전)
-  storage.py                SQLite (messages, analyses, calendar_events, mail_cursor, usage) + 자동 마이그레이션
+  storage.py                SQLite (messages, analyses, calendar_events, mail_cursor, usage, sticky_notes) + 자동 마이그레이션
   secrets_store.py          메일 앱 비밀번호 → keyring (Windows 자격 증명 관리자)
+  sticky_examples.py        처음 쓰는 사람에게 한 번 넣는 예시 메모 (내용 + seed. 캘린더를 켤 때 widget.run 이 부름)
+  sticky_html.py            스티커 메모의 꾸민 글 거르기 (허용 태그만 다시 만듦: sanitize · to_text · plain_to_html)
   llm/                      AI 제공자: base(LLMProvider), openai, claude, chatgpt_auth+chatgpt_plan, claude_cli, fake, factory
   collectors/               수집기: eztalk_parse(순수 파싱)·eztalk_collector, naver_mail·mail_content, manual, windows_notification(예비)
   desktop_calendar/         calendar.html(화면, MockAPI 내장) · api.py(CalendarAPI) · widget.py(pywebview 창) · holidays_kr.json
                             settings.html(설정 화면, MockAPI 내장) · settings_api.py(SettingsAPI: 읽기·저장·로그인·메일 연결) · settings_window.py(창 띄우기)
-  memo.py · ocr.py          메모 정리(MEMO_PROMPT·MEMO_SCHEMA·organize) · Windows 한국어 글자 인식(함수 안에서 winrt import)
+                            sticky_windows.py(바탕화면 스티커 메모 창: StickyManager·StickyWindowAPI, 위치 계산은 순수 함수) · sticky.html(메모 창 화면, MockAPI 내장)
   extensions/               archive.py(원문 보관), ics_export.py, calendar_import.py(일정 파일 읽기: ics·xlsx(zip XML 직접)·csv·txt·주간 달력)
 tests/                      pytest. 네트워크·API 키·Windows 없이 돌아감
 1_설치하기.bat … 8_메일연결.bat   사용자용 더블클릭 파일 (CRLF, UTF-8, chcp 65001)
@@ -74,6 +76,7 @@ app/paths.py                실행 위치·자료 위치. 개발: 저장소 폴�
 - Claude 구독 상태·로그인은 `claude_cli_provider.claude_status()` / `open_claude_login()` 처럼 **공식 명령 실행만**. `~/.claude` 아래 로그인 파일을 읽는 코드 금지.
 - 분석 결과 형식을 바꾸면 `analyzer.SCHEMA`, `_normalize`, `models.Analysis`, `storage`(칸+마이그레이션), `calendar.html` 을 함께 수정.
 - DB 칸 추가는 `Storage._NEW_COLUMNS` 에 넣어 옛 DB 가 자동으로 업그레이드되게.
+- 메모 꾸미기 코드(`STICKY-EDIT BEGIN … END`, `STICKY-EDIT-CSS BEGIN … END`)는 `calendar.html` 과 `sticky.html` 에 똑같이 들어 있음 → 한쪽을 고치면 다른 쪽도 같이 (테스트가 같은지 확인함). 허용 태그·속성(쪽지 연결 `data-msg` 포함)을 바꾸면 `app/sticky_html.py` 와 화면의 `StickyEdit.clean` 을 함께. 줄 끝 ✉︎ 는 CSS 로만 그림(글 칸에 글자·태그를 넣으면 메모 글로 저장됨).
 - 사용자가 쓰는 파일(.env, data/ 아래 모든 것) 위치는 반드시 `app.paths`(ENV_PATH, DATA_DIR) 로. `Path(__file__)` 기준으로 쓰기 금지 (설치판에서는 프로그램 폴더에 쓰면 안 됨). 다시 띄울 때는 `self_command()`.
 - 함수 안에서만 import 하는 새 패키지·DLL 이 생기면 `packaging/cbm.spec` 의 collect 목록에 추가하고 설치판에서 확인.
 - 테스트는 네트워크·API 키·Windows 없이 돌아가야 함 (StubProvider, FakeProvider, FakeIMAP, httpx.MockTransport 사용). 실제 메시지·메일 내용을 테스트에 넣지 않음 (가상 예시만).
@@ -102,9 +105,8 @@ python main.py chatgpt-login / chatgpt-models
 python main.py models / usage               :: 모델 설정 / 토큰 사용량
 python main.py settings                     :: 설정 창 (캘린더 ⚙ → 설정 열기 와 같은 화면)
 python main.py gui                          :: 테스트 화면 (메시지 붙여 넣어 분석해 보기)
-python main.py ocr-check 그림.png            :: 이 PC 글자 인식으로 이미지 읽어 보기 (저장·AI 없음)
 ```
-화면만 고칠 때: `app/desktop_calendar/calendar.html` · `settings.html` 을 브라우저로 열면 예시 데이터(MockAPI)로 동작 (settings.html 은 `?theme=light`, `?claude=none`, `?claude=logout` 으로 상태를 바꿔 볼 수 있음).
+화면만 고칠 때: `app/desktop_calendar/calendar.html` · `settings.html` · `sticky.html` 을 브라우저로 열면 예시 데이터(MockAPI)로 동작 (settings.html 은 `?theme=light`, `?claude=none`, `?claude=logout` 으로 상태를 바꿔 볼 수 있음).
 
 ## 참고 자료
 - Sign in with ChatGPT (오픈소스): https://developers.openai.com/siwc/token-sharing-open-source/sign-in · models-and-inference · preview-limitations · profiles-and-sessions

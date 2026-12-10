@@ -108,8 +108,6 @@ class SettingsAPI:
                         "gdrive_hint": gdrive_hint, "gdrive_redact": s.archive_gdrive_redact,
                         "format": s.archive_format if s.archive_format in ("txt", "md") else "txt",
                         "summary_on": s.archive_include_summary},
-            "memo": {"enabled": s.memo_enabled,
-                     "read_mode": s.memo_read_mode if s.memo_read_mode in ("ocr", "image") else "ocr"},
             "mail": {"on": s.mail_enabled, "account": s.mail_account,
                      "interval": interval if interval in MAIL_INTERVALS else "2",
                      "password_saved": self._mail_saved(s.mail_account)},
@@ -123,6 +121,7 @@ class SettingsAPI:
                        "plan_on": s.plan_enabled, "plan_workdays": s.plan_workdays_only,
                        "plan_morning": _plan_time(s.plan_times, 0, "08:30"),
                        "plan_noon": _plan_time(s.plan_times, 1, "12:40")},
+            "sticky": {"color": s.sticky_color, "size": s.sticky_size, "font": s.sticky_font},
             "school": {"name": s.school_name, "duties": s.school_duties, "senders": s.school_senders,
                        "role": s.user_role, "my_names": ", ".join(s.my_names)},
         }
@@ -155,11 +154,11 @@ class SettingsAPI:
         return f"{provider}:{model}" if model else provider
 
     def save(self, data: dict) -> dict:
-        from ..config import REASONING_LEVELS, save_env
+        from ..config import REASONING_LEVELS, STICKY_COLOR_NAMES, STICKY_LEVELS, save_env
         from ..notify_policy import validate
         d = data if isinstance(data, dict) else {}
         models, skip = d.get("models") or {}, d.get("skip") or {}
-        arc, memo, mail = d.get("archive") or {}, d.get("memo") or {}, d.get("mail") or {}
+        arc, mail = d.get("archive") or {}, d.get("mail") or {}
         noti, school = d.get("notify") or {}, d.get("school") or {}
         try:
             analyze = self._spec(models.get("analyze"))
@@ -196,7 +195,6 @@ class SettingsAPI:
             min_chars = 0
         reasoning = str(models.get("reasoning") or "default")
         fmt = str(arc.get("format") or "txt")
-        memo_read_mode = str(memo.get("read_mode") or "ocr").strip().lower()
         updates = {
             "AI_ANALYZE": analyze, "AI_DIGEST": digest, "AI_FALLBACK": fallback,
             "AI_REASONING": reasoning if reasoning in REASONING_LEVELS else "default",
@@ -207,8 +205,6 @@ class SettingsAPI:
             "ARCHIVE_GDRIVE_REDACT": _b(arc.get("gdrive_redact")),
             "ARCHIVE_FORMAT": fmt if fmt in ("txt", "md") else "txt",
             "ARCHIVE_SUMMARY": _b(arc.get("summary_on")),
-            "MEMO_ENABLED": _b(memo.get("enabled", True)),
-            "MEMO_READ_MODE": memo_read_mode if memo_read_mode in ("ocr", "image") else "ocr",
             "MAIL_ENABLED": _b(mail.get("on")), "MAIL_ACCOUNT": account, "MAIL_INTERVAL_MIN": interval,
             "NOTIFY_ENABLED": _b(noti.get("on")), "NOTIFY_SCOPE": scope,
             "NOTIFY_HIGH_ONLY": _b(noti.get("high_only")),
@@ -221,6 +217,16 @@ class SettingsAPI:
             "MY_NAMES": ",".join(n.strip() for n in _one_line(school.get("my_names"), 200).split(",") if n.strip()),
             "SCHOOL_DUTIES": _comma_lines(school.get("duties")), "SCHOOL_SENDERS": _comma_lines(school.get("senders")),
         }
+        sticky = d.get("sticky")
+        if isinstance(sticky, dict):           # 메모 탭 값이 안 왔으면(옛 화면) 기존 값을 그대로 둠
+            for env_key, key, allowed, default in (("STICKY_COLOR", "color", STICKY_COLOR_NAMES, "yellow"),
+                                                   ("STICKY_SIZE", "size", STICKY_LEVELS, "medium"),
+                                                   ("STICKY_FONT", "font", STICKY_LEVELS, "medium")):
+                if key not in sticky:          # 안 온 칸은 기존 값 그대로
+                    continue
+                value = sticky.get(key)
+                value = value.strip().lower() if isinstance(value, str) else ""
+                updates[env_key] = value if value in allowed else default
         if noti.get("quiet") or (qs and qe):   # 끈 상태에서 비워 둔 시각으로 기존 값을 지우지 않음
             updates.update({"NOTIFY_QUIET_START": qs, "NOTIFY_QUIET_END": qe})
         try:
