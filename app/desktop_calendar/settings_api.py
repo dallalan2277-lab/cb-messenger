@@ -122,6 +122,7 @@ class SettingsAPI:
                        "plan_morning": _plan_time(s.plan_times, 0, "08:30"),
                        "plan_noon": _plan_time(s.plan_times, 1, "12:40")},
             "sticky": {"color": s.sticky_color, "size": s.sticky_size, "font": s.sticky_font},
+            "calendar": {"hotkey": s.calendar_hotkey},
             "school": {"name": s.school_name, "duties": s.school_duties, "senders": s.school_senders,
                        "role": s.user_role, "my_names": ", ".join(s.my_names)},
         }
@@ -154,7 +155,8 @@ class SettingsAPI:
         return f"{provider}:{model}" if model else provider
 
     def save(self, data: dict) -> dict:
-        from ..config import REASONING_LEVELS, STICKY_COLOR_NAMES, STICKY_LEVELS, save_env
+        from ..config import (CALENDAR_HOTKEY_OFF, CALENDAR_HOTKEYS, REASONING_LEVELS, STICKY_COLOR_NAMES,
+                              STICKY_LEVELS, save_env)
         from ..notify_policy import validate
         d = data if isinstance(data, dict) else {}
         models, skip = d.get("models") or {}, d.get("skip") or {}
@@ -227,25 +229,34 @@ class SettingsAPI:
                 value = sticky.get(key)
                 value = value.strip().lower() if isinstance(value, str) else ""
                 updates[env_key] = value if value in allowed else default
+        cal = d.get("calendar")
+        if isinstance(cal, dict) and "hotkey" in cal:      # 캘린더 탭 값이 안 왔으면(옛 화면) 기존 값을 그대로 둠
+            value = cal.get("hotkey")
+            value = value.strip().lower() if isinstance(value, str) else ""
+            if value in CALENDAR_HOTKEYS or value == CALENDAR_HOTKEY_OFF:     # 모르는 값이면 기존 값 그대로
+                updates["CALENDAR_HOTKEY"] = value
         if noti.get("quiet") or (qs and qe):   # 끈 상태에서 비워 둔 시각으로 기존 값을 지우지 않음
             updates.update({"NOTIFY_QUIET_START": qs, "NOTIFY_QUIET_END": qe})
         try:
             save_env(updates)
         except OSError as e:
             return {"ok": False, "error": f"설정 파일을 저장하지 못했습니다: {e}"}
-        restarted, restart_error = self._after_save()
-        return {"ok": True, "error": "", "restarted": restarted, "restart_error": restart_error}
+        restarted, restart_error, hotkey = self._after_save()
+        return {"ok": True, "error": "", "restarted": restarted, "restart_error": restart_error,
+                "hotkey_error": hotkey[0], "hotkey": hotkey[1]}
 
-    def _after_save(self) -> tuple[bool, str]:
-        """저장 뒤 감시 다시 시작. (다시 시작했는지, 실패 이유) — 실패하면 감시가 멈춘 상태이므로 이유를 화면에 알림"""
+    def _after_save(self) -> tuple[bool, str, tuple[str, str]]:
+        """저장 뒤 감시 다시 시작. (다시 시작했는지, 실패 이유, 단축키 안내) — 실패하면 감시가 멈춘 상태이므로 이유를 화면에 알림.
+        단축키 안내 = (캘린더가 새 단축키를 등록하지 못한 이유, 그래서 지금 살아 있는 조합). 문제없으면 ("", "")"""
         self._models_cache = None
         if not self._on_saved:
-            return False, ""
+            return False, "", ("", "")
         try:
             r = self._on_saved() or {}
         except Exception as e:  # noqa: BLE001
-            return False, str(e)[:300]
-        return bool(r.get("ok")), str(r.get("error") or "")[:300]
+            return False, str(e)[:300], ("", "")
+        hotkey = (str(r.get("hotkey_error") or "")[:300], str(r.get("hotkey") or "")[:40])
+        return bool(r.get("ok")), str(r.get("error") or "")[:300], hotkey
 
     # ---------- ChatGPT 구독 ----------
     def chatgpt_status(self) -> dict:
@@ -382,7 +393,7 @@ class SettingsAPI:
             return {"ok": False, "error": str(e)}
         except OSError as e:
             return {"ok": False, "error": f"설정 파일을 저장하지 못했습니다: {e}"}
-        restarted, restart_error = self._after_save()
+        restarted, restart_error, _ = self._after_save()
         return {"ok": True, "error": "", "account": acc, "restarted": restarted, "restart_error": restart_error}
 
     def mail_disconnect(self, account: str = "") -> dict:

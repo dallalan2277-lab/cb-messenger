@@ -327,10 +327,20 @@ class CalendarAPI:
         if host is not None and hasattr(host, "settings_changed"):
             host.settings_changed()        # 화면이 설정에 딸린 상태를 다시 읽기
         self._note_notify(None, "settings", sync=False)   # 붙인 메모 창들이 글자 크기 설정을 다시 읽게
+        hotkey_error = ""
+        if host is not None and hasattr(host, "apply_hotkey"):
+            try:
+                # 단축키를 새 설정으로 다시 등록 (못 쓰는 조합이면 설정도 쓰던 조합으로 되돌려 적음)
+                hotkey_error = str(host.apply_hotkey(revert_setting=True) or "")
+            except Exception as e:  # noqa: BLE001
+                log.warning("단축키를 다시 등록하지 못했습니다: %s", e)
         r = self.restart_watch()
         host = self._host
         if host is not None and hasattr(host, "refresh"):
             host.refresh()
+        if hotkey_error:     # hotkey: 되돌려 적은 설정 값 — 설정 창이 고른 칸을 그것으로 되돌림
+            kept = str(getattr(host, "_hotkey_setting", "") or "")
+            r = {**(r or {}), "hotkey_error": hotkey_error, "hotkey": kept}
         return r
 
     @_locked

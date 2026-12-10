@@ -129,6 +129,39 @@ def test_restart_watch_without_watch_mode(tmp_path, monkeypatch):
     assert api.restart_watch() == {"ok": False}
 
 
+def test_settings_saved_reapplies_hotkey_and_reports_problem(tmp_path):
+    """설정을 저장하면 캘린더가 단축키를 다시 등록하고, 못 했으면 이유를 저장 결과에 실어 설정 창에 알림"""
+    api = _api(tmp_path)
+    calls = []
+
+    class H:
+        problem = ""
+
+        def settings_changed(self):
+            calls.append("changed")
+
+        def apply_hotkey(self, revert_setting=False):
+            calls.append("hotkey" if revert_setting else "hotkey-without-revert")
+            return self.problem
+
+        def refresh(self):
+            calls.append("refresh")
+
+    api._host = H()
+    r = api._settings_saved()
+    assert calls == ["changed", "hotkey", "refresh"] and "hotkey_error" not in r
+    H.problem = "단축키 Ctrl + Alt + C 는 다른 프로그램이 이미 쓰고 있습니다."
+    H._hotkey_setting = "ctrl+shift+c"                                # 되돌려 적은 설정 값도 같이 알려 줌
+    r = api._settings_saved()
+    assert r["hotkey_error"] == H.problem and r["hotkey"] == "ctrl+shift+c"
+
+    def boom(self, revert_setting=False):
+        raise OSError("등록 실패")
+
+    H.apply_hotkey = boom                               # 단축키가 말썽이어도 저장 뒤 처리는 끝까지
+    assert "hotkey_error" not in api._settings_saved() and calls[-1] == "refresh"
+
+
 def test_restart_watch_recovers_after_failed_start(tmp_path, monkeypatch):
     """처음 감시 시작이 실패(_runner 없음)해도 [감시 다시 시작]으로 켜져야 함 (예: 설치 직후 로그인 전)"""
     import app.runner

@@ -41,6 +41,10 @@ REASONING_LEVELS = ("default", "low", "medium", "high")
 # 스티커 메모 기본값 (설정 화면 '메모' 탭). 색 이름은 storage.STICKY_COLORS 와 같아야 함
 STICKY_COLOR_NAMES = ("yellow", "green", "pink", "purple", "blue", "gray")
 STICKY_LEVELS = ("small", "medium", "large")      # 새 메모 크기 · 글자 크기 공통 (작게 · 보통 · 크게)
+# 캘린더를 꺼내고 내리는 단축키 (설정 화면 '캘린더' 탭, 화면 순서). "off" = 안 씀. 실제 등록은 desktop_calendar/hotkey.py
+CALENDAR_HOTKEYS = ("ctrl+shift+c", "ctrl+alt+c", "ctrl+shift+space", "ctrl+alt+space")
+CALENDAR_HOTKEY_OFF = "off"
+CALENDAR_HOTKEY_DEFAULT = "ctrl+shift+c"
 
 
 def _choice(key: str, allowed: tuple, default: str) -> str:
@@ -102,6 +106,10 @@ class Settings:
     calendar_auto_suggest: bool = field(default_factory=lambda: _bool("CALENDAR_AUTO_SUGGEST", True))  # AI 일정 → 캘린더 '제안'
     calendar_auto_confirm: bool = field(default_factory=lambda: _bool("CALENDAR_AUTO_CONFIRM", False))  # 제안 없이 바로 확정
 
+    # ---- 캘린더 단축키 (누르면 캘린더가 앞으로, 다시 누르면 바탕화면 쪽으로) ----
+    calendar_hotkey: str = field(default_factory=lambda: _choice(
+        "CALENDAR_HOTKEY", CALENDAR_HOTKEYS + (CALENDAR_HOTKEY_OFF,), CALENDAR_HOTKEY_DEFAULT))
+
     # ---- 스티커 메모 기본값 (새로 만드는 메모에만 적용. 글자 크기는 붙인 메모 창 모두에) ----
     sticky_color: str = field(default_factory=lambda: _choice("STICKY_COLOR", STICKY_COLOR_NAMES, "yellow"))
     sticky_size: str = field(default_factory=lambda: _choice("STICKY_SIZE", STICKY_LEVELS, "medium"))
@@ -158,22 +166,35 @@ def sticky_defaults() -> dict:
     """스티커 메모 기본값 {color, size, font} (설정 화면 '메모' 탭). 정해진 값만 돌려줌.
     설정 창을 따로 띄워 저장했을 수도 있어 .env 의 그 세 줄만 그때그때 다시 읽음. 메모 창이 열리거나 다시 읽을 때마다
     불리므로 get_settings(reload=True) 처럼 환경 변수 전체를 덮어쓰지 않음. .env 에 없는 값은 환경 변수에서 찾음."""
-    values: dict = {}
+    values = _env_file_values()
+    return {"color": _fresh_choice(values, "STICKY_COLOR", STICKY_COLOR_NAMES, "yellow"),
+            "size": _fresh_choice(values, "STICKY_SIZE", STICKY_LEVELS, "medium"),
+            "font": _fresh_choice(values, "STICKY_FONT", STICKY_LEVELS, "medium")}
+
+
+def calendar_hotkey() -> str:
+    """캘린더 단축키 설정 값 (정해 둔 조합 중 하나 또는 "off"). 설정을 저장한 직후 다시 등록할 때 쓰므로
+    sticky_defaults 처럼 .env 의 그 줄만 다시 읽음 (환경 변수 전체는 안 건드림)."""
+    return _fresh_choice(_env_file_values(), "CALENDAR_HOTKEY",
+                         CALENDAR_HOTKEYS + (CALENDAR_HOTKEY_OFF,), CALENDAR_HOTKEY_DEFAULT)
+
+
+def _env_file_values() -> dict:
+    """.env 파일에 적힌 값만 읽음 (os.environ 은 건드리지 않음). 못 읽으면 빈 dict"""
     try:
         from dotenv import dotenv_values
         if ENV_PATH.exists():
-            values = dotenv_values(ENV_PATH)
+            return dict(dotenv_values(ENV_PATH))
     except (ImportError, OSError, UnicodeDecodeError):
-        values = {}
+        pass
+    return {}
 
-    def pick(key: str, allowed: tuple, default: str) -> str:
-        v = values.get(key)
-        v = (os.getenv(key, "") if v is None else str(v)).strip().lower()
-        return v if v in allowed else default
 
-    return {"color": pick("STICKY_COLOR", STICKY_COLOR_NAMES, "yellow"),
-            "size": pick("STICKY_SIZE", STICKY_LEVELS, "medium"),
-            "font": pick("STICKY_FONT", STICKY_LEVELS, "medium")}
+def _fresh_choice(values: dict, key: str, allowed: tuple, default: str) -> str:
+    """.env 에서 방금 읽은 값(없으면 환경 변수) 가운데 정해진 값만, 아니면 기본값"""
+    v = values.get(key)
+    v = (os.getenv(key, "") if v is None else str(v)).strip().lower()
+    return v if v in allowed else default
 
 
 def save_env(updates: dict[str, str], path: Path = ENV_PATH) -> None:

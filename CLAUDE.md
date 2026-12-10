@@ -47,6 +47,7 @@ app/
   collectors/               수집기: eztalk_parse(순수 파싱)·eztalk_collector, naver_mail·mail_content, manual, windows_notification(예비)
   desktop_calendar/         calendar.html(화면, MockAPI 내장) · api.py(CalendarAPI) · widget.py(pywebview 창) · holidays_kr.json
                             settings.html(설정 화면, MockAPI 내장) · settings_api.py(SettingsAPI: 읽기·저장·로그인·메일 연결) · settings_window.py(창 띄우기)
+                            hotkey.py(캘린더를 꺼내고 내리는 전역 단축키: RegisterHotKey 스레드. 고를 수 있는 조합은 config.CALENDAR_HOTKEYS)
                             sticky_windows.py(바탕화면 스티커 메모 창: StickyManager·StickyWindowAPI, 위치 계산은 순수 함수) · sticky.html(메모 창 화면, MockAPI 내장)
   extensions/               archive.py(원문 보관), ics_export.py, calendar_import.py(일정 파일 읽기: ics·xlsx(zip XML 직접)·csv·txt·주간 달력)
 tests/                      pytest. 네트워크·API 키·Windows 없이 돌아감
