@@ -392,3 +392,17 @@ OpenAI 최신 모델 중 일부는 `temperature` 를 지원하지 않으므로 �
 - **알아 둘 것**: PowerShell `Start-Process -Wait` 로 설치 파일을 돌리면 설치가 끝나도 안 돌아옴(설치가 다시 켠 캘린더까지 기다림) → `-Wait` 없이 띄우고 설치 프로세스만 기다리거나, 제어판 버전·실행 중인 프로세스로 끝났는지 볼 것. 이번에는 기다리던 명령만 멈췄고 캘린더는 그대로 돌고 있음.
 - **발견(예전부터, 안 고침)**: 켠 직후 한 번 `api.month(0, 0)` → `IllegalMonthError: bad month number 0`. `calendar.html` 의 `cur = { y: 0, m: 0 }` 이 채워지기 전에 새로 고침이 먼저 온 것으로 보임. 빈 자료 폴더 첫 실행에서 1번, 설치판 옛 기록(378번째 줄)에도 1번. 기록상 다시 안 나옴(화면은 못 봄).
 - **못 본 것**: 실제 창 화면 전부(한글 조합 · 카드·단추 줄 모양 · 실제 쪽지 찾기·연결 · 서랍 닫고 Ctrl+B · 바탕화면 메모 창의 ✉︎) — 사용자 확인.
+
+### 2-26. 정식판 0.11.0 배포 (스티커 메모·쪽지 찾기·'메모' 탭·설치 정리) — 2026-12-10
+- **요청**: "우리가 만든 테스트 최신버전을 신규 정식 업데이트로". 순서는 사용자가 '확인 없이 바로 배포' + '옛 파일 정리 넣기'를 고름. main 합치기는 스킬 규칙(항상 사용자가)과 달라 한 번 더 물었고 "이번만 Claude가 합치기".
+- **배포 전 검토·수정** (커밋 `c6cbbdb`·`764eb07`·`0a1aee9`)
+  - 네온 읽기 전용 검토(`6c29843` + 합친 결과): 높음 1 — 메모 창이 열릴 때마다 `get_settings(reload=True)` 로 환경 변수 전체를 덮어씀 → `config.sticky_defaults()`(`dotenv_values` 로 `.env` 의 `STICKY_*` 세 줄만, 없으면 환경 변수). 중간 1 — 좁은 메모 창에서 '…' 메뉴가 잘림 → 폭 `min(200px, 100% - 8px)`, 높이 넘치면 메뉴 안 스크롤, 195px 보다 좁으면 색 단추 20px. 낮음 — 설정 저장은 온 칸만·빈칸/대문자 맞춤, `.env` 다시 읽기 테스트 추가. 안 고친 것: 설정 저장 때 메모 탭 새로 고침이 한 번 더 불림(해 없음).
+  - `installer.iss` `[InstallDelete]`: `{app}\_internal` 을 비운 뒤 새로 깖. 이 PC 설치 폴더 1,412개(옛 파일 186개 포함) → 1,229개(빌드 1,226 + `unins000.*` + `@AutomationLog.txt`), 빌드와 다른 파일 0.
+  - **발견: 조용한 설치가 캘린더가 켜진 채 시작되면 바로 포기함.** Inno 기록: `Shutting down applications using our files` → 0.5초 뒤 `Some applications could not be shut down` → Abort(종료 코드 5), 지워진 파일 없음. 캘린더의 [업데이트](`api.update_install`)는 설치를 띄우고 1.5초 뒤에 꺼지는데 설치 프로그램은 시작 1~1.5초쯤에 이 검사를 함 → 흉내 시험(설치 시작 1.5초 뒤 `taskkill /PID`)에서도 코드 5, 캘린더는 꺼진 채 옛 버전. HANDOFF 표에 '실제 업데이트 한 바퀴 미확인'으로 남아 있던 것과 맞음(지금까지 실제로 됐는지는 모름).
+  - 고침: `[Code]` `InitializeSetup` — 조용한 설치일 때만 `taskkill /IM CBMessengerAI.exe`(강제 아님) 뒤 `tasklist` 로 꺼질 때까지 최대 20초 기다림. 직접 설치(화면 있음)는 그대로.
+  - 시험(이 PC, 고친 설치 파일): ① 캘린더 꺼짐 ② 켜진 채 아무도 안 닫음 ③ 시작 1.5초 뒤 닫힘 → 모두 코드 0, 15~17초, `calendar --watch` 로 다시 켜짐, 옛 파일 0. 설치 전후 DB 표별 줄 수·메모 해시 같음.
+- **만들기**: `git archive` 로 꺼낸 깨끗한 폴더(출처 모를 `eztalk_*` 수정 빠짐을 확인)에서 PyInstaller(`764eb07`) → ISCC 는 `0a1aee9` 의 `installer.iss` 로 다시(프로그램 묶음은 그대로, 설치 스크립트만 바뀜). 테스트 697 통과 · 1 건너뜀 · 2 실패(0.10.3 태그 코드에서도 같은 2개 실패).
+- **0.10.3 자료로 시험**: `before-0.11.0-beta.1` 백업 DB 사본을 소스와 만든 `cbm.exe` 로 열기 → 무결성 ok, 기존 표 줄 수 그대로, `sticky_notes` 표 생김, 예시 메모 4개.
+- **배포**: `gh pr merge 5 --merge --match-head-commit 0a1aee9…` → `git diff 0a1aee9 origin/main` 빈 것 확인 → `gh release create v0.11.0 <exe> <exe>.sha256 --notes-file … --generate-notes --target main --latest`. `release.bat` 은 작업 폴더가 깨끗해야 하고 작업 폴더로 만들기 때문에(`eztalk_*` 수정이 섞임) 쓰지 않음.
+- **배포 뒤 확인**: 릴리스 목록에서 v0.11.0 이 Latest · `updater.check_latest(저장소, "0.10.3")` → 0.11.0, 내려받은 파일 해시 일치 · `"0.11.0"` → 새 버전 없음.
+- **못 본 것**: 0.10.3 설치 PC 에서 [업데이트] 단추로 실제 한 바퀴 · 실제 창의 설정 '메모' 탭 · `tasklist`·`taskkill` 이 막힌 PC(그러면 예전처럼 포기) · PR 쪽 Gemini 검토(기다리지 않기로 함).
