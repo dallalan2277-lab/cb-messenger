@@ -2,6 +2,7 @@
 
 여기 나오는 메모 내용은 모두 가상 예시입니다.
 """
+import os
 import sys
 import threading
 import time
@@ -31,11 +32,12 @@ STICKY_ENV = ("STICKY_COLOR", "STICKY_SIZE", "STICKY_FONT")
 
 
 @pytest.fixture(autouse=True)
-def default_settings(monkeypatch):
+def default_settings(monkeypatch, tmp_path):
     """설정의 메모 기본값이 이 PC 의 .env 와 상관없이 원래 기본값(노랑·보통·보통)에서 시작하게.
-    바꿔 보는 시험은 monkeypatch.setenv 로."""
+    바꿔 보는 시험은 monkeypatch.setenv 로 (.env 는 없는 임시 경로를 보게 해 둠)."""
     for key in STICKY_ENV:
         monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(config_mod, "ENV_PATH", tmp_path / "없는-설정.env")
     monkeypatch.setattr(config_mod, "get_settings", lambda reload=False: Settings())
 
 
@@ -1490,12 +1492,27 @@ def test_new_note_takes_default_color(api, monkeypatch):
 
 
 def test_defaults_fall_back_when_settings_unreadable(api, monkeypatch):
-    def broken(reload=False):
+    def broken():
         raise OSError("설정 파일을 못 읽음")
 
-    monkeypatch.setattr(config_mod, "get_settings", broken)
+    monkeypatch.setattr(config_mod, "sticky_defaults", broken)
     assert api._note_defaults() == {"color": "yellow", "size": "medium", "font": "medium"}
     assert api.note_create()["note"]["color"] == "yellow"
+
+
+def test_defaults_reread_env_file_without_touching_environment(api, monkeypatch, tmp_path):
+    """설정 창을 따로 띄워 저장해도(.env 만 바뀜) 다음 메모부터 새 기본값. 환경 변수 전체를 덮어쓰지는 않음."""
+    env_file = tmp_path / "설정.env"
+    monkeypatch.setattr(config_mod, "ENV_PATH", env_file)
+    monkeypatch.setenv("STICKY_SIZE", "large")                 # .env 에 없는 값은 환경 변수에서
+    monkeypatch.setenv("AI_ANALYZE", "fake")                   # 메모와 상관없는 값
+    env_file.write_text("STICKY_COLOR= Green \nSTICKY_FONT=아무거나\nAI_ANALYZE=openai\n", encoding="utf-8")
+    assert api._note_defaults() == {"color": "green", "size": "large", "font": "medium"}
+    assert api.note_create()["note"]["color"] == "green"
+    env_file.write_text("STICKY_COLOR=pink\nSTICKY_SIZE=small\n", encoding="utf-8")     # 다른 창에서 저장
+    assert api._note_defaults() == {"color": "pink", "size": "small", "font": "medium"}
+    assert os.environ["AI_ANALYZE"] == "fake" and os.environ["STICKY_SIZE"] == "large"   # 환경 변수는 그대로
+    assert "STICKY_COLOR" not in os.environ
 
 
 def test_default_size_levels():

@@ -42,6 +42,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "바탕화면에 아이콘 만들기"; GroupDescription: "추가 작업:"
 Name: "autostart"; Description: "Windows 에 로그인할 때 자동으로 켜기 (캘린더 + 쪽지·메일 감시)"; GroupDescription: "추가 작업:"
 
+[InstallDelete]
+; 옛 버전의 부품이 남지 않게, 프로그램 부품 폴더를 비운 뒤 새로 깖 (덮어쓰기만 하면 안 쓰는 옛 파일이 쌓임).
+; 사용자 자료(.env, data\)는 %LOCALAPPDATA%\cb-messenger-ai 에 따로 있어 지워지지 않음. {app} 자체는 지우지 않음
+Type: filesandordirs; Name: "{app}\_internal"
+
 [Files]
 Source: "dist\CBMessengerAI\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 

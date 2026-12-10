@@ -561,11 +561,11 @@ class CalendarAPI:
     @staticmethod
     def _note_defaults() -> dict:
         """설정 화면 '메모' 탭에서 고른 기본값 {color, size, font} (config 가 정해진 값만 돌려줌).
-        설정 창을 따로 띄워 저장했을 수도 있어 그때그때 .env 를 다시 읽음. 못 읽으면 원래 기본값."""
+        설정 창을 따로 띄워 저장했을 수도 있어 그때그때 .env 의 그 세 줄만 다시 읽음(환경 변수 전체는 안 건드림).
+        못 읽으면 원래 기본값."""
         try:
-            from ..config import get_settings
-            s = get_settings(reload=True)
-            return {"color": s.sticky_color, "size": s.sticky_size, "font": s.sticky_font}
+            from .. import config
+            return config.sticky_defaults()
         except Exception as e:  # noqa: BLE001
             log.warning("스티커 메모 기본값을 읽지 못했습니다: %s", e)
             return {"color": "yellow", "size": "medium", "font": "medium"}

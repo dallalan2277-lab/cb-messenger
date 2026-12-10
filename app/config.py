@@ -154,6 +154,28 @@ def get_settings(reload: bool = False) -> Settings:
     return Settings()
 
 
+def sticky_defaults() -> dict:
+    """스티커 메모 기본값 {color, size, font} (설정 화면 '메모' 탭). 정해진 값만 돌려줌.
+    설정 창을 따로 띄워 저장했을 수도 있어 .env 의 그 세 줄만 그때그때 다시 읽음. 메모 창이 열리거나 다시 읽을 때마다
+    불리므로 get_settings(reload=True) 처럼 환경 변수 전체를 덮어쓰지 않음. .env 에 없는 값은 환경 변수에서 찾음."""
+    values: dict = {}
+    try:
+        from dotenv import dotenv_values
+        if ENV_PATH.exists():
+            values = dotenv_values(ENV_PATH)
+    except (ImportError, OSError, UnicodeDecodeError):
+        values = {}
+
+    def pick(key: str, allowed: tuple, default: str) -> str:
+        v = values.get(key)
+        v = (os.getenv(key, "") if v is None else str(v)).strip().lower()
+        return v if v in allowed else default
+
+    return {"color": pick("STICKY_COLOR", STICKY_COLOR_NAMES, "yellow"),
+            "size": pick("STICKY_SIZE", STICKY_LEVELS, "medium"),
+            "font": pick("STICKY_FONT", STICKY_LEVELS, "medium")}
+
+
 def save_env(updates: dict[str, str], path: Path = ENV_PATH) -> None:
     """.env 의 해당 키만 바꾸고 나머지 줄(주석 포함)은 그대로 둡니다."""
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []

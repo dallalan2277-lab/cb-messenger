@@ -414,6 +414,10 @@ def test_sticky_settings_load_and_save(tmp_path, env, monkeypatch):
     data["sticky"] = {"color": "red\nAI_ANALYZE=fake", "size": 3, "font": None}
     assert _api(tmp_path).save(data)["ok"] is True                # 모르는 값은 원래 기본값으로 (.env 에 끼워 넣지 못함)
     assert (env["STICKY_COLOR"], env["STICKY_SIZE"], env["STICKY_FONT"]) == ("yellow", "medium", "medium")
+    env.clear()
+    data["sticky"] = {"color": " Pink "}                          # 온 칸만 고침 (앞뒤 빈칸·대문자는 맞춰 줌), 안 온 칸은 그대로
+    assert _api(tmp_path).save(data)["ok"] is True
+    assert env["STICKY_COLOR"] == "pink" and "STICKY_SIZE" not in env and "STICKY_FONT" not in env
     data["sticky"] = "깨진 값"
     env.clear()
     assert _api(tmp_path).save(data)["ok"] is True and not [k for k in env if k.startswith("STICKY_")]

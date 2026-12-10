@@ -222,8 +222,11 @@ class SettingsAPI:
             for env_key, key, allowed, default in (("STICKY_COLOR", "color", STICKY_COLOR_NAMES, "yellow"),
                                                    ("STICKY_SIZE", "size", STICKY_LEVELS, "medium"),
                                                    ("STICKY_FONT", "font", STICKY_LEVELS, "medium")):
+                if key not in sticky:          # 안 온 칸은 기존 값 그대로
+                    continue
                 value = sticky.get(key)
-                updates[env_key] = value if isinstance(value, str) and value in allowed else default
+                value = value.strip().lower() if isinstance(value, str) else ""
+                updates[env_key] = value if value in allowed else default
         if noti.get("quiet") or (qs and qe):   # 끈 상태에서 비워 둔 시각으로 기존 값을 지우지 않음
             updates.update({"NOTIFY_QUIET_START": qs, "NOTIFY_QUIET_END": qe})
         try:

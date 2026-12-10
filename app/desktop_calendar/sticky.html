@@ -35,11 +35,11 @@
   /* 글자 꾸미기 줄: 오른쪽 끝은 크기 손잡이(◢) 자리라 비워 둠 */
   .tools { flex: none; display: flex; align-items: center; gap: 2px; padding: 0 22px 3px 8px; overflow: hidden; }
   .menu {
-    position: absolute; top: 32px; right: 4px; width: 200px; z-index: 5; background: #fff; color: #202124;
+    position: absolute; top: 32px; right: 4px; width: min(200px, calc(100% - 8px)); z-index: 5; background: #fff; color: #202124;
     border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.3); padding: 10px 0 6px;
   }
   .menu[hidden] { display: none; }
-  .colors { display: flex; gap: 6px; padding: 0 12px 8px; }
+  .colors { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; }   /* 창이 좁으면(작게·최소 크기) 두 줄로 */
   .color { width: 24px; height: 24px; border-radius: 50%; padding: 0; cursor: pointer; border: 2px solid rgba(0,0,0,0.18); }
   .color[aria-pressed="true"] { border-color: #202124; }
   .mi {
