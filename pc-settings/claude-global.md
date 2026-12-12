@@ -18,7 +18,7 @@
 | Claude Opus 5.5 (너) | 계획·설계, 통합, 사용자와 대화. 어려운 구현·원인이 불분명한 버그는 직접 |
 | 제미나이 하이드로젠 | 기본 구현: 명확한 지시의 구현(가성비) |
 | Codex gpt-6.2-sol (max) | 명확한 지시의 구현, 테스트 작성, 어렵지 않은 코드 리뷰, **그림 생성**(네온과 함께 쓸 수 있음) |
-| Codex gpt-6.2-astra (xhigh) | 명확하지만 어려운 코딩, 어려운 버그 리뷰, Sol로 두 번 이상 안 풀리는 오류 |
+| Codex gpt-6.3-astra (xhigh) | 명확하지만 어려운 코딩, 어려운 버그 리뷰, Sol로 두 번 이상 안 풀리는 오류 |
 | 제미나이 네온 | 코드·버그 리뷰, 큰 변경 뒤 교차 리뷰, **그림 생성**, Opus 토큰이 부족할 때 계획·설계 지원(Opus 대행). **오케스트레이터(네온)로 쓴다** |
 | 제미나이 카본 | 중요한 의견 교환, 설계 2차 의견 |
 | 제미나이 아르곤 | 창의적 발상, 글쓰기 |
@@ -36,8 +36,8 @@
 
 ### Codex 위임 (2026-11-30 다시 씀)
 - 그림도 Codex에 맡길 수 있다(이미지 생성으로만, 코드로 그리지 않게 지시문에 적는다). 학습지 규칙은 Codex도 classroom-hub `AGENTS.md`를 따른다.
-- **파일을 고치는 일은 CLI로**: `codex exec -m gpt-6.2-sol -c model_reasoning_effort=max -s workspace-write -C <저장소> -o <스크래치패드>/codex-last.md - < 지시문파일`을 백그라운드로 돌리고, 끝나면 `git status`·`git diff --stat`으로 허용한 파일만 바뀌었는지 확인한다(플러그인은 임시 폴더에만 써서 저장소를 못 고친 일이 있었음). Astra는 `-m gpt-6.2-astra -c model_reasoning_effort=xhigh`.
-- 읽기 전용 리뷰·조사는 `codex:codex-rescue` 플러그인(`--model gpt-6.2-sol`, `--effort`는 붙이지 않음. Astra는 `--model gpt-6.2-astra --effort xhigh`)이나 `-s read-only` CLI. `/codex:review`·`/codex:adversarial-review`는 config 기본값(sync.ps1이 맞춘 gpt-6.2-sol + max)으로 돈다.
+- **파일을 고치는 일은 CLI로**: `codex exec -m gpt-6.2-sol -c model_reasoning_effort=max -s workspace-write -C <저장소> -o <스크래치패드>/codex-last.md - < 지시문파일`을 백그라운드로 돌리고, 끝나면 `git status`·`git diff --stat`으로 허용한 파일만 바뀌었는지 확인한다(플러그인은 임시 폴더에만 써서 저장소를 못 고친 일이 있었음). Astra는 `-m gpt-6.3-astra -c model_reasoning_effort=xhigh`.
+- 읽기 전용 리뷰·조사는 `codex:codex-rescue` 플러그인(`--model gpt-6.2-sol`, `--effort`는 붙이지 않음. Astra는 `--model gpt-6.3-astra --effort xhigh`)이나 `-s read-only` CLI. `/codex:review`·`/codex:adversarial-review`는 config 기본값(sync.ps1이 맞춘 gpt-6.2-sol + max)으로 돈다.
 - T3 Code 세션에서는 `delegate_task`(`codex`)를 우선하고 Sol `reasoningEffort: max`, Astra `xhigh`를 꼭 적는다. Codex가 쓴 파일에 UTF-8 BOM이 붙을 수 있으니 필요하면 "BOM 없는 UTF-8"을 지시한다.
 - 6.2는 최신 Codex CLI가 필요하다("not supported when using Codex with a ChatGPT account" 오류면 `codex --version` 확인 뒤 사용자에게 묻고 PowerShell에서 `codex update`). 그 밖의 모델은 사용자가 지정할 때만, **gpt-6-luna는 사용 금지**(사용자가 콕 집을 때만).
 

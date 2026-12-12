@@ -243,7 +243,7 @@ try {
         }
 
         # Model: gpt-6.2-sol + max on every PC (2026-11-18 user decision).
-        # Hard problems use gpt-6.2-astra + xhigh, chosen per call with --model/--effort (not here).
+        # Hard problems use gpt-6.3-astra + xhigh, chosen per call with --model/--effort (not here).
         # Fallback to gpt-5.6-terra only when Codex's model list has no gpt-6.2-sol at all.
         $wantModel = 'gpt-6.2-sol'
         $cache = Join-Path $codexDir 'models_cache.json'
