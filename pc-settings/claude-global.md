@@ -69,6 +69,12 @@
 - 어느 AI에 깔지는 그 저장소의 `skills.json`, 목록과 이유는 `README.md`. 멈출 스킬은 `_paused/`로 옮긴다(이미 깔린 사본은 손으로 지움).
 - **T3 Code에서 일할 때**(총괄이든 위임받은 워커든)는 `t3-orchestration` 스킬을 따른다(역할·Workflows·공유 MD·검수·재개, 2026-12-05). 모델 선택·`delegate_task` 매개변수는 이 문서의 표대로.
 
+## 유튜브 영상 받기: `yt-dlp` (2026-12-13)
+- 유튜브 영상·소리 원본이 필요하면 화면 조작(컴퓨터 유스)이나 다운로더 앱 대신 `yt-dlp` 명령으로 받는다(`ffmpeg`·`ffprobe`도 함께 쓴다). 워커에게 맡길 때도 지시문에 이 명령을 적는다.
+- 기본: `yt-dlp -S "res:720,vcodec:h264,acodec:m4a" --merge-output-format mp4 -o "$HOME\Videos\유튜브 저장\%(title)s [%(id)s].%(ext)s" <주소>` (분석용은 720p·H.264면 충분, 더 높은 화질은 필요할 때만). 받기 전에 그 폴더에 같은 `[영상 ID]` 파일이 있는지 본다. 한 구간만 필요하면 `--download-sections "*시작초-끝초"`, 정보만 볼 때는 `--skip-download --print "%(id)s %(duration)s %(height)s"`.
+- `Get-Command yt-dlp`가 없는 PC에서는 사용자에게 묻고 `winget install -e --id yt-dlp.yt-dlp`와 `winget install -e --id yt-dlp.FFmpeg`로 깐다(깐 직후에는 새 셸에서 찾는다). 잘 되던 받기가 갑자기 실패하면 `winget upgrade yt-dlp.yt-dlp`부터 한다.
+- 받은 영상·음원은 수업 준비·검증에만 쓰고, 저장소에 커밋하거나 다른 곳에 다시 올리지 않는다.
+
 ## 업무현황판 (구글 드라이브, 모든 PC 공통, 2026-11-20)
 - 위치: 구글 드라이브 PC 앱의 `내 드라이브\업무현황\` (이 PC는 `G:`. 다르면 `Get-PSDrive`에서 설명이 Google Drive인 드라이브). 사용법은 그 폴더 README.md.
 - 구조: `BOARD.md`(전체 한 줄 요약) + 업무마다 폴더 `<업무이름>\STATUS.md`(폴더 이름은 저장소·브릿지 프로젝트 이름과 같게). 메모는 그 폴더에 추가, 끝난 업무는 `_끝난업무\`로.

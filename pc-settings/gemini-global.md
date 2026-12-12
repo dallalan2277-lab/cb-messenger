@@ -25,6 +25,11 @@
 - 폴더: 구글 드라이브 `내 드라이브\Drive–Gemini 자동화\01_입력`(요청) → `02_결과`(결과). 가운데 글자는 하이픈 `-`이 아니라 엔대시 `–`(U+2013)다. 드라이브 글자(보통 `G:`)는 PC마다 다를 수 있다.
 - `.env`·비밀번호·`WEBHOOK_SECRET`·학생 개인정보 같은 민감 정보는 지시서에 넣지 않는다.
 
+## 유튜브 영상 받기: `yt-dlp` (2026-12-13)
+- 유튜브 영상·소리 원본이 필요하면 화면 조작이나 다운로더 앱 대신 `yt-dlp` 명령으로 받는다(`ffmpeg`·`ffprobe`도 함께 쓴다). 기본: `yt-dlp -S "res:720,vcodec:h264,acodec:m4a" --merge-output-format mp4 -o "$HOME\Videos\유튜브 저장\%(title)s [%(id)s].%(ext)s" <주소>`. 받기 전에 그 폴더에 같은 `[영상 ID]` 파일이 있는지 본다.
+- 명령이 없으면 직접 깔지 말고 사용자에게 알린다(`winget install -e --id yt-dlp.yt-dlp`, `yt-dlp.FFmpeg`).
+- 받은 영상·음원은 수업 준비·검증에만 쓰고, 저장소에 커밋하거나 다른 곳에 다시 올리지 않는다.
+
 ## 다른 AI와 협업: `cc-bridge` (2026-12-01)
 - Claude나 Codex의 의견·리뷰·교차검증이 필요하면 `cc-bridge ask --agent <claude|codex> --cwd "<작업폴더>" "<요청>"`으로 부른다. 긴 요청은 `--prompt-file <파일>`.
 - 항상 읽기 전용으로 부른다. 사용자가 파일 수정을 분명히 요청했을 때만 `--allow-write`.
