@@ -5,7 +5,6 @@
 #  3b) ~/.gemini/config/GEMINI.md: block between markers <- pc-settings/gemini-global.md
 #   5) Personal skills for Claude, Codex and agy from ../agent-skills, per skills.json
 #  5b) T3 Code workflows into ~/.t3/workflows (or T3CODE_WORKFLOWS) from ../agent-skills, per workflows.json
-#   6) ../worksheet-design-library: git pull --ff-only
 #   7) Windows scheduled task: run this script at logon + hourly (Codex-only PCs)
 # Runs at Claude Code session start (.claude/settings.json), from 9_*.bat and from the scheduled task.
 # Uses origin/main for rules and updates itself from there (see section 0).
@@ -683,27 +682,6 @@ try {
     if ($wfGitOutput) { Remove-Item -LiteralPath $wfGitOutput -ErrorAction SilentlyContinue }
 }
 
-# ---------- 6) Worksheet design library: fast-forward the sibling checkout (2026-11-30) ----------
-# Worksheet rules point Claude, Codex and Gemini at ../worksheet-design-library. Keep it current.
-# Only a fast-forward: local edits or a diverged branch make git refuse, and nothing is lost.
-try {
-    $libRoot = Join-Path (Split-Path -Parent $repoRoot) 'worksheet-design-library'
-    if (Test-Path -LiteralPath (Join-Path $libRoot '.git')) {
-        if (-not $Local) {
-            $env:GIT_TERMINAL_PROMPT = '0'
-            $libTmp = [IO.Path]::GetTempFileName()
-            try {
-                $libExit = Wait-Git (Start-Git $libRoot @('pull', '-q', '--ff-only', '--no-rebase') $libTmp) 12000
-                if ($libExit -ne 0) { $warnings.Add('worksheet-design-library could not be updated (offline, local edits, or diverged). Using the files on this PC.') }
-            } finally { Remove-Item -LiteralPath $libTmp -ErrorAction SilentlyContinue }
-        }
-    } else {
-        $warnings.Add("worksheet-design-library is not cloned next to cb-messenger ($libRoot). Worksheet rules expect it there.")
-    }
-} catch {
-    $warnings.Add("worksheet-design-library update failed: $($_.Exception.Message)")
-}
-
 # ---------- 7) Scheduled task: run this sync at logon and every hour, without Claude (2026-11-30) ----------
 # Codex reads ~/.codex/AGENTS.md but never runs this script, so a PC that only uses Codex
 # would keep old rules. The task runs hidden (conhost --headless) for the current user only.
@@ -727,7 +705,7 @@ try {
             $null = Register-ScheduledTask -TaskName $taskName -Action $action -Trigger @($hourly) -Settings $taskSettings -Principal $principal -Force -ErrorAction Stop
             $warnings.Add('Scheduled task registered hourly only (logon trigger needs admin on this PC).')
         }
-        $changes.Add("Scheduled task '$taskName': rules + worksheet library sync at logon and every hour")
+        $changes.Add("Scheduled task '$taskName': rules sync at logon and every hour")
     }
 } catch {
     $warnings.Add("Scheduled task setup skipped: $($_.Exception.Message)")
