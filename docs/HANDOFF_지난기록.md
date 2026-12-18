@@ -407,3 +407,15 @@ OpenAI 최신 모델 중 일부는 `temperature` 를 지원하지 않으므로 �
 - **배포 뒤 확인**: 릴리스 목록에서 v0.11.0 이 Latest · `updater.check_latest(저장소, "0.10.3")` → 0.11.0, 내려받은 파일 해시 일치 · `"0.11.0"` → 새 버전 없음.
 - **배포 뒤 이 PC**: 캘린더 프로세스 1개(`calendar --watch`), 캘린더 창 보임(EnumWindows), 마지막으로 켜진 뒤 `calendar.log` 에 오류 줄 없음. 릴리스 안내문에 '직접 실행할 때는 트레이 → 끝내기 먼저' 한 줄 추가.
 - **못 본 것**: 설치 파일을 더블클릭해 화면으로 까는 길(시험은 모두 `/SILENT`. 캘린더가 켜져 있으면 닫으라는 안내 상자가 뜰 것으로 보임, 기다리기 코드는 조용한 설치에만 있음) · 0.10.3 설치 PC 에서 [업데이트] 단추로 실제 한 바퀴 · 실제 창의 설정 '메모' 탭 · `tasklist`·`taskkill` 이 막힌 PC(그러면 예전처럼 포기) · PR 쪽 Gemini 검토(기다리지 않기로 함).
+
+### 2-27. 받은 소식 Enter 확인·모두 처리 완료, 정식판 0.12.0 배포 — 2026-12-18
+- **요청**: "쪽지를 엔터 쳐서 확인하거나 한번에 다 읽기 처리" → "아스트라 검토 후 시험판" → "설치해 줘" → "공식 업데이트로 올리도록 알아서" → "합치고 배포해 줘".
+- **설계**: '읽음' 칸을 새로 만들지 않고 기존 처리 완료(`messages.done`)를 씀(숫자 배지·'처리 안 한 것'·오늘 탭이 모두 이것을 봄). Enter 는 처리 완료만(되돌리지 않음). 목록에서 연 것만 다음 처리 안 한 소식으로 넘어감(끝이면 위에서부터, 없으면 창 닫음). 누르고 있기·한글 조합·글 칸·단추·메모 편집·다른 창/메뉴/날짜 팝오버가 열려 있으면 안 먹음. [모두 처리 완료]는 화면이 보이는 번호만 보냄(그 사이 온 쪽지 안 건드림), 찾는 중에는 숨김, 되돌리기는 실제로 바뀐 것만.
+- **코드** (`6fc6f76`): `Storage.set_done_many`(`BEGIN IMMEDIATE`, 500개씩, 바뀐 번호만 돌려줌) · `CalendarAPI.set_done_many`(목록·정수 0<i<2^63·진짜 bool 만, 500개까지) · `calendar.html` `feedKeydown`·`feedEnterDone`·`feedAllDone`·`openItem(mid, link, fromList)`(순번 `itemSeq` 로 늦은 응답 버림, `#iDone[data-chain]`) · 테스트 4개(`tests/test_runner_feed.py`).
+- **검토**: Codex gpt-6.3-astra(xhigh, 읽기 전용) 10건 모두 반영 — 찾기 글을 치자마자 일괄 단추 숨김, 트랜잭션, 늦은 응답, 처리 중 창 닫기, 두 번 누르기, 전역 상태 대신 인자, 다음 소식 열기 실패 처리, 날짜 팝오버, API 입력 검사, 테스트 빈틈.
+- **시험판 beta.3**: `git archive HEAD` + 바뀐 파일만 덮어 빌드, 이 PC 에 설치(자료 같음). 사용자가 써 보고 "너무 좋군".
+- **정식판 준비**: 단축키 기본값을 꺼짐으로(`d3fc2c5`: `config.CALENDAR_HOTKEY_DEFAULT = CALENDAR_HOTKEY_OFF`, `settings.html` 기본·MockAPI·안내 문구, 테스트). 꺼짐이면 `RegisterHotKey`·재시도 없음(`apply_hotkey` 가 `want == old` 로 끝남, `_hotkey_setting == off` 라 재시도 안 잡음). 버전 0.12.0. origin/main(pc-settings 6커밋) 합침(`08fdf29`).
+- **만들기**: Git Bash `git archive 08fdf29 | tar -x`(Windows `tar` 는 한글 파일 이름에서 실패, PowerShell 파이프는 바이너리를 깨뜨림) → 출처 모를 `eztalk_*` 수정 빠짐 확인 → PyInstaller + ISCC. 그 폴더에서 테스트 729 통과 · 2 실패(예전 것). 묶인 `calendar.html`·`settings.html` 이 커밋과 같음, `cbm.exe --provider fake test` 0, `cbm.exe update-check` 가 v0.12.0.
+- **배포**: PR #6 → `gh pr merge 6 --merge --match-head-commit 08fdf29…` → `git diff 08fdf29 origin/main` 빈 것 → `gh release create v0.12.0 <exe> <exe>.sha256 --generate-notes --target main --latest`. 확인: `check_latest(저장소, "0.11.0")`·`("0.12.0-beta.3")` → 0.12.0, 내려받은 파일 해시 같음, `"0.12.0"` → 없음.
+- **이 PC 설치**: sqlite 백업 → 캘린더 `taskkill /PID`(4초) → 조용한 설치 → 캘린더가 `calendar --watch` 로 다시 켜짐, 제어판 0.12.0, 설치된 `calendar.html` 같음, 표별 줄 수·메모 해시 같음, 기록에 새 오류 없음. 처리 상태는 쪽지 1건(id 가장 큰 것)이 처리 완료로 바뀜(설치 사이 사용자가 처리한 것으로 보임). 참고: `Start-Process -Wait` 는 설치 프로그램이 다시 띄운 캘린더까지 기다려 끝나지 않음 → 다음엔 설치 프로그램 PID 만 기다릴 것.
+- **못 본 것**: 0.11.0 이 깔린 다른 PC 에서 [업데이트] 로 한 바퀴 · 단축키가 손으로 안 되던 원인 · PR 쪽 Gemini 검토(기다리지 않음).
