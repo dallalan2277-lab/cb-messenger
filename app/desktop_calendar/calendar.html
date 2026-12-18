@@ -227,6 +227,14 @@
   .fsearch .btn { flex: none; padding: 3px 8px; font-size: 11px; }
   .fsearch .btn[hidden] { display: none; }
   .chips.idle { opacity: 0.45; }
+  /* 키보드로 고른 소식 · [모두 처리 완료] 줄 */
+  .fi.sel { border-color: var(--accent); }
+  .fbulk { display: flex; align-items: center; gap: 6px; }
+  .fbulk[hidden] { display: none; }
+  .fbulk .fkeys { flex: 1; min-width: 0; font-size: 11px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fbulk .btn { flex: none; padding: 3px 9px; font-size: 11px; }
+  .fbulk .btn[hidden] { display: none; }
+  kbd { font: inherit; font-size: 10px; padding: 0 4px; border: 1px solid currentColor; border-radius: 4px; opacity: 0.75; margin-left: 4px; }
   .fhint { font-size: 11px; color: var(--faint); margin: 0 2px 6px; }
   .fhint:empty { display: none; }
   .fi .snip { margin-top: 3px; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -517,6 +525,7 @@
             <span style="flex:1"></span>
             <span class="fchip on" data-s="">💬✉</span><span class="fchip" data-s="eztalk">💬 쪽지</span><span class="fchip" data-s="mail">✉ 메일</span>
           </div>
+          <div class="fbulk" id="feedBulk" hidden><span class="fkeys" title="↑↓ 로 고르고 Enter 로 열어요. 연 소식에서 Enter 를 한 번 더 누르면 처리 완료하고 다음 소식으로 넘어가요.">↑↓ 고르기 · Enter 로 확인</span><button class="btn" id="feedAllDone" type="button" title="지금 목록에 보이는 처리 안 한 소식을 모두 처리 완료로 표시해요 (메신저·메일 쪽은 그대로)" hidden>모두 처리 완료</button></div>
         </div>
         <div id="feedList"></div>
         <div class="statusbar" id="statusBar"></div>
@@ -779,6 +788,11 @@ function MockAPI() {
       const det = (x.id === 2 || x._redone) ? ["요청: 학급별 학교폭력 실태조사 참여율 입력", "마감: 오늘 16:00", "방법: 업무포털 → 학교폭력 실태조사 메뉴", "문의: 교감"] : [];
       return { ...x, details: det, ai_model: "chatgpt_plan:gpt-6.1-sol", events: ev, body: mockBody(x), reason: "제출 기한이 이번 주이고 담임 업무와 관련됨", evidence: x.action_items[0] ? "금요일까지 제출 바랍니다" : "", school_reason: "학년 업무 관련 요청", school_evidence: "", verified: true }; },
     set_done: async (i, d) => { allFeed().find((y) => y.id === i).done = d; return { ok: true }; },
+    set_done_many: async (ids, d) => {
+      const changed = [];
+      ids.forEach((i) => { const y = allFeed().find((z) => z.id === i); if (y && !!y.done !== !!d) { y.done = !!d; changed.push(i); } });
+      return { ok: true, changed, error: "" };
+    },
     status: async () => ({ messenger: "감시 중", mail: "2분마다 확인", mail_last_check: "17:40", messenger_error: "", mail_error: "", ai_last_error: "", ai_model: "chatgpt_plan", open_count: feedItems.filter((x) => !x.done).length }),
     check_mail_now: async () => ({ ok: true }),
     notes_list: async () => ({ ok: true, error: "", notes: stickies.slice()
@@ -2151,6 +2165,8 @@ window.stickyOpenNote = async (noteId) => {
 /* ---------- 받은 소식 찾기 ----------
    받은 글(보낸 사람·제목·요약·본문 줄)은 믿을 수 없는 글: 먼저 esc() 로 글자로 바꾸고, 그 위에서 같은 방식으로 바꾼 낱말만 <mark> 로 감쌈 */
 let feedQuery = "", feedSeq = 0, feedQTimer = 0;
+let feedRows = [], feedSel = 0, feedBusy = false;   // 지금 목록에 보이는 소식 · 키보드로 고른 소식 번호 · 처리 중(겹쳐 누르기 막기)
+let itemSeq = 0;                                    // 소식 창 열기 순번 (늦게 온 앞 소식 응답이 뒤에 연 창을 덮지 않게)
 // 찾는 낱말: 서버(storage.search_messages)처럼 빈칸으로 나눠 8개까지, 낱말마다 50자까지
 const searchTerms = (q) => String(q || "").trim().slice(0, 200).split(/\s+/).filter(Boolean).slice(0, 8).map((w) => w.slice(0, 50));
 function markTerms(text, terms) {
@@ -2173,6 +2189,7 @@ function feedRowHtml(r, terms) {
 }
 function feedSearchInput() {           // 치고 잠깐(0.25초) 쉬면 찾음 (한글 조합 중에도 그대로 둠 — 칸은 다시 그리지 않음)
   $("feedQX").hidden = !$("feedQ").value;
+  if ($("feedQ").value.trim()) $("feedAllDone").hidden = true;   // 찾기 결과가 오기 전에 옛 목록을 한꺼번에 처리하지 않게
   clearTimeout(feedQTimer);
   feedQTimer = setTimeout(() => {
     feedQuery = $("feedQ").value.trim();
@@ -2199,7 +2216,14 @@ async function renderFeed() {
     : feedF === "all" ? "최근 30일 동안 받은 소식이 없습니다." : feedF === "school" ? "최근 30일 동안 학교 업무로 판단된 소식이 없습니다." : "처리할 소식이 없습니다. 👍";
   const hint = searching && rows.length ? `<div class="fhint">찾은 것 ${rows.length}건${rows.length >= 50 ? "(최근 50건까지)" : ""} · 옛 것과 처리 완료한 것도 포함</div>` : "";
   $("feedList").innerHTML = rows.length ? hint + rows.map((r) => feedRowHtml(r, searching ? terms : null)).join("") : `<div class="empty">${empty}</div>`;
-  $("feedList").querySelectorAll(".fi").forEach((el) => el.addEventListener("click", () => openItem(Number(el.dataset.mid))));
+  $("feedList").querySelectorAll(".fi").forEach((el) => el.addEventListener("click", () => { feedSelect(Number(el.dataset.mid), false); feedOpen(Number(el.dataset.mid)); }));
+  feedRows = rows;
+  if (!rows.some((r) => Number(r.id) === feedSel)) feedSel = 0;
+  feedSelect(feedSel, false);
+  const undone = rows.filter((r) => !r.done).length;
+  $("feedBulk").hidden = !rows.length;
+  $("feedAllDone").hidden = searching || !undone;          // 찾기 결과에는 옛 것·처리한 것이 섞여 있어 한꺼번에 처리하지 않음
+  $("feedAllDone").textContent = `모두 처리 완료 (${undone}건)`;
   if (!st) return;                      // 상태를 못 읽었으면 아래 상태 줄은 그대로 둠
   const warn = [st.messenger_error, st.mail_error, st.ai_last_error, st.ai_fallback_error].filter(Boolean);
   $("statusBar").innerHTML = `💬 쪽지: ${esc(st.messenger || "꺼짐")}<br>✉ 메일: ${esc(st.mail || "꺼짐")}${st.mail_last_check ? ` · 마지막 ${esc(st.mail_last_check)}` : ""}
@@ -2208,15 +2232,110 @@ async function renderFeed() {
   const mn = $("mailNow"); if (mn) mn.onclick = async (ev) => { ev.preventDefault(); await api.check_mail_now(); toast("메일을 확인하는 중입니다…"); };
 }
 
+/* ---------- 받은 소식 키보드로 확인 · 모두 처리 완료 ----------
+   ↑↓ 고르기 → Enter 열기 → (연 소식에서) Enter = 처리 완료하고 다음 처리 안 한 소식 열기.
+   '처리 완료'는 이 프로그램 안의 표시일 뿐 메신저·메일 서버에는 아무것도 하지 않음 */
+function feedSelect(mid, scroll = true) {
+  feedSel = Number(mid) || 0;
+  let target = null;
+  $("feedList").querySelectorAll(".fi").forEach((el) => { const on = Number(el.dataset.mid) === feedSel; el.classList.toggle("sel", on); if (on) target = el; });
+  if (target && scroll) target.scrollIntoView({ block: "nearest" });
+}
+function feedMove(step) {
+  const ids = [...$("feedList").querySelectorAll(".fi")].map((el) => Number(el.dataset.mid));
+  if (!ids.length) return;
+  const at = ids.indexOf(feedSel);
+  feedSelect(ids[at < 0 ? (step > 0 ? 0 : ids.length - 1) : Math.max(0, Math.min(ids.length - 1, at + step))]);
+}
+function feedOpen(mid) { return openItem(mid, undefined, true); }
+const feedFromList = (mid, fromList) => fromList && sideTab === "feed" && feedRows.some((r) => Number(r.id) === mid);
+// 연 소식 다음의 처리 안 한 소식 (목록 차례, 끝까지 가면 위에서부터). 목록에서 연 것이 아니면(오늘 탭·메모 ✉︎·일정) 0
+function feedNextOpen(mid, fromList) {
+  if (!feedFromList(mid, fromList)) return 0;
+  const at = feedRows.findIndex((r) => Number(r.id) === mid);
+  const next = [...feedRows.slice(at + 1), ...feedRows.slice(0, at)].find((r) => !r.done);
+  return next ? Number(next.id) : 0;
+}
+const itemShown = (mid) => $("scrim2").classList.contains("on") && Number(($("dialog2").querySelector("#iDone[data-mid]") || {}).dataset?.mid) === mid;
+async function feedEnterDone(mid, wasDone, chained) {
+  if (feedBusy) return;
+  feedBusy = true;
+  try {
+    const next = feedNextOpen(mid, chained), fromList = feedFromList(mid, chained);
+    if (!wasDone) {                 // Enter 는 처리 완료만 함 (되돌리기는 단추로만)
+      let r = null;
+      try { r = await api.set_done(mid, true); } catch (ex) { r = null; }
+      if (!r || !r.ok) { toast("처리 완료로 표시하지 못했어요. 잠시 뒤 다시 해 보세요."); return; }
+      const row = feedRows.find((x) => Number(x.id) === mid); if (row) row.done = true;
+    }
+    renderSide(); updateFeedCount();
+    if (!itemShown(mid)) { if (!wasDone) toast("처리 완료했어요."); return; }   // 기다리는 사이 창을 닫았거나 다른 창을 열었으면 건드리지 않음
+    if (next) {
+      feedSel = next;
+      if (await feedOpen(next)) { toast(wasDone ? "다음 소식이에요." : "처리 완료 · 다음 소식이에요."); return; }
+      if (itemShown(mid)) closeDialog2();                 // 다음 소식을 못 열면 처리한 창을 남겨 두지 않음
+      toast(wasDone ? "다음 소식을 열지 못했어요." : "처리 완료했어요. 다음 소식은 열지 못했어요.");
+      return;
+    }
+    closeDialog2();
+    toast(!fromList ? (wasDone ? "이미 처리한 소식이에요." : "처리 완료했어요.") : wasDone ? "처리 안 한 소식이 더 없어요." : "처리 완료했어요. 남은 소식이 없어요.");
+  } finally { feedBusy = false; }
+}
+async function feedAllDone() {
+  if (feedBusy || feedQuery || $("feedQ").value.trim()) return;   // 찾는 중(결과가 오기 전 포함)에는 안 함
+  const ids = feedRows.filter((r) => !r.done).map((r) => Number(r.id));
+  if (!ids.length) return;
+  feedBusy = true; $("feedAllDone").disabled = true;
+  let r = null, changed = [];
+  try {
+    try { r = await api.set_done_many(ids, true); } catch (ex) { r = null; }
+    if (r && r.ok) { changed = r.changed || []; await Promise.all([renderSide(), updateFeedCount()]); }   // 목록이 새로 그려질 때까지 다시 못 누름
+  } finally { feedBusy = false; $("feedAllDone").disabled = false; }
+  if (!r || !r.ok) { toast((r && r.error) || "처리하지 못했어요. 잠시 뒤 다시 해 보세요."); return; }
+  if (!changed.length) { toast("이미 모두 처리돼 있어요."); return; }
+  toastUndo(`${changed.length}건을 처리 완료로 표시했어요.`, async () => {
+    let u = null;
+    try { u = await api.set_done_many(changed, false); } catch (ex) { u = null; }
+    toast(u && u.ok ? "되돌렸어요." : "되돌리지 못했어요."); renderSide(); updateFeedCount();
+  });
+}
+function feedKeydown(ev) {
+  if (ev.key !== "Enter" && ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+  if (ev.repeat || ev.isComposing || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;   // 누르고 있기·한글 조합 중에는 안 함
+  const t = ev.target || document.body;
+  const inSearch = t.id === "feedQ";
+  if (!inSearch && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON|SUMMARY|A)$/.test(t.tagName || ""))) return;
+  // ① 연 소식 창: Enter = 처리 완료하고 다음
+  const iDone = $("scrim2").classList.contains("on") ? $("dialog2").querySelector("#iDone[data-mid]") : null;
+  if (iDone) {
+    if (ev.key !== "Enter" || inSearch) return;
+    ev.preventDefault();
+    feedEnterDone(Number(iDone.dataset.mid), iDone.dataset.done === "1", iDone.dataset.chain === "1");
+    return;
+  }
+  // ② 받은 소식 목록: ↑↓ 고르기, Enter 열기 (다른 창·메뉴가 떠 있으면 안 함)
+  if ($("scrim").classList.contains("on") || $("scrim2").classList.contains("on") || $("menu").classList.contains("on") || dayPopoverState) return;
+  if (sideTab !== "feed" || $("side").classList.contains("hidden")) return;
+  if (ev.key === "Enter") {
+    if (!feedSel || !$("feedList").querySelector(`.fi[data-mid="${feedSel}"]`)) return;
+    ev.preventDefault();
+    if (inSearch) t.blur();          // 찾기 칸에서 열었으면 칸에서 나와야 연 소식 창에서 Enter 가 먹음
+    feedOpen(feedSel);
+  } else { ev.preventDefault(); feedMove(ev.key === "ArrowDown" ? 1 : -1); }
+}
+
 async function updateFeedCount() {
   try { const st = await api.status(); const n = st.open_count || 0; const el = $("feedN"); el.textContent = n; el.style.display = n ? "" : "none"; } catch (e) { /* 미리보기 */ }
 }
 
 // link: 메모 줄의 ✉︎ 에서 열었을 때 그 줄 (stickyLineRef) → [연결 끊기]. 원문이 없으면 '원문이 지워졌어요'
-async function openItem(mid, link) {
+// fromList: 받은 소식 목록에서 연 것 (이때만 연 창에서 Enter 뒤 다음 소식으로 넘어감). 창을 그렸으면 true
+async function openItem(mid, link, fromList = false) {
+  const seq = ++itemSeq, chained = !!fromList && !link;
   let x = null;
   try { x = await api.item(mid); } catch (ex) { x = null; }
-  if (!x) { if (link) openLinkMissing(mid, link); return; }
+  if (seq !== itemSeq) return false;    // 그 사이 다른 소식을 열었으면 이 응답은 버림
+  if (!x) { if (link) openLinkMissing(mid, link); return false; }
   const isMail = x.source === "mail";
   const body = (x.body || "").replace(/^\[제목\][^\n]*\n\n?/, "");
   $("dialog2").innerHTML = `
@@ -2235,7 +2354,7 @@ async function openItem(mid, link) {
       `<button class="evlink" data-ev="${i}">📅 ${esc(fmtDate(e.date))} ${esc(e.start_time || "종일")} ${esc(e.title)} ${e.status === "suggested" ? "(제안)" : ""}</button>`).join("")}</div></div>` : ""}
     ${x.verified === false ? `<div class="err" style="color:var(--sugg)">AI 답 일부가 원문에서 확인되지 않아 고쳤습니다. 원문을 확인하세요.</div>` : ""}
     <details class="raw" ${isMail && !link ? "" : "open"}><summary>원문 보기</summary><div class="orig">${esc(body)}</div></details>
-    <div class="actions item-actions"><button class="btn ${x.done ? "" : "okc"}" id="iDone">${x.done ? "처리 안 함으로 되돌리기" : "✓ 처리 완료"}</button>
+    <div class="actions item-actions"><button class="btn ${x.done ? "" : "okc"}" id="iDone" data-mid="${Number(mid)}" data-done="${x.done ? 1 : 0}" data-chain="${chained ? 1 : 0}" title="${x.done ? "Enter: 다음 소식" : "Enter: 처리 완료하고 다음 소식"}">${x.done ? "처리 안 함으로 되돌리기" : "✓ 처리 완료<kbd>Enter</kbd>"}</button>
       <button class="btn" id="iCopy">요약 복사</button><button class="btn" id="iRedo" title="지금 AI 설정으로 다시 분석합니다">다시 분석</button>
       ${link ? '<button class="btn danger" id="iUnlink" title="메모 줄과 이 쪽지의 연결만 끊어요 (메모 글·원문은 그대로)">연결 끊기</button>'
         : '<button class="btn" id="iToMemo" title="새 메모를 만들어 할 일(없으면 요약)을 줄로 담고 이 쪽지를 연결해요">메모에 담기</button>'}
@@ -2248,7 +2367,7 @@ async function openItem(mid, link) {
     let r;
     try { r = await api.reanalyze(mid); } catch (ex) { r = { ok: false, error: String(ex.message || ex) }; }
     if (!r || !r.ok) { $("iErr").textContent = (r && r.error) || "다시 분석하지 못했습니다."; b.disabled = false; b.textContent = "다시 분석"; return; }
-    toast("다시 분석했습니다."); render(); renderSide(); openItem(mid, link);
+    toast("다시 분석했습니다."); render(); renderSide(); openItem(mid, link, chained);
   };
   $("dialog2").querySelectorAll(".evlink").forEach((el) => el.onclick = () => {
     const e = x.events[Number(el.dataset.ev)]; if (!e) return;
@@ -2260,6 +2379,7 @@ async function openItem(mid, link) {
   else $("iToMemo").onclick = (ev) => stickyFromItem(x, ev.currentTarget);
   $("iClose").onclick = () => $("scrim2").classList.remove("on");
   $("scrim2").classList.add("on");
+  return true;
 }
 function openLinkMissing(mid, link) {
   $("dialog2").classList.remove("wide");
@@ -2627,6 +2747,8 @@ function bindUI() {
   document.querySelectorAll("#feedFilt [data-s]").forEach((c) => c.onclick = () => { feedS = c.dataset.s; document.querySelectorAll("#feedFilt [data-s]").forEach((x) => x.classList.toggle("on", x === c)); feedSearchReset(); renderFeed(); });
   $("feedQ").addEventListener("input", feedSearchInput);
   $("feedQX").onclick = feedSearchClear;
+  $("feedAllDone").onclick = feedAllDone;
+  document.addEventListener("keydown", feedKeydown);
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape") { closeDayPopover(); closeDlg(); $("menu").classList.remove("on"); closeDialog2(); }
     if (ev.key === "Enter" && $("scrim").classList.contains("on") && ev.target.tagName === "INPUT") save();

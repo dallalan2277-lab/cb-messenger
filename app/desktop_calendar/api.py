@@ -244,6 +244,16 @@ class CalendarAPI:
     def set_done(self, message_id: int, done: bool = True) -> dict:
         return {"ok": self._storage.set_done(int(message_id), bool(done))}
 
+    @_locked
+    def set_done_many(self, message_ids, done: bool = True) -> dict:
+        """[모두 처리 완료]: 화면에 보이던 소식 번호만 받음 (그 사이 새로 온 것은 안 건드림).
+        changed = 실제로 바뀐 번호 → 화면의 [되돌리기]가 그것만 되돌림. 프로그램 안의 표시만 바뀌고 메신저·메일 서버는 그대로."""
+        if not isinstance(message_ids, list) or len(message_ids) > 500 or not isinstance(done, bool) \
+                or not all(isinstance(i, int) and not isinstance(i, bool) and 0 < i < 2 ** 63 for i in message_ids):
+            return {"ok": False, "changed": [], "error": "처리할 소식 목록을 확인해 주세요."}
+        changed = self._storage.set_done_many(message_ids, done)
+        return {"ok": True, "changed": changed, "error": ""}
+
     # ---------- 오늘 할 일 순서 (능동 비서) ----------
     @staticmethod
     def _now() -> datetime:
