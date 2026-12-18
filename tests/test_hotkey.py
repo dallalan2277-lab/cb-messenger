@@ -13,7 +13,7 @@ from app.desktop_calendar.hotkey import HotkeyListener
 
 
 def test_choices_parse_to_modifier_and_key():
-    assert hotkey.CHOICES == config.CALENDAR_HOTKEYS and hotkey.DEFAULT in hotkey.CHOICES
+    assert hotkey.CHOICES == config.CALENDAR_HOTKEYS and hotkey.DEFAULT == hotkey.OFF   # 기본은 꺼짐
     assert hotkey.parse("ctrl+shift+c") == (hotkey.MOD_CONTROL | hotkey.MOD_SHIFT, ord("C"))
     assert hotkey.parse("ctrl+alt+c") == (hotkey.MOD_CONTROL | hotkey.MOD_ALT, ord("C"))
     assert hotkey.parse(" Ctrl + Shift + Space ") == (hotkey.MOD_CONTROL | hotkey.MOD_SHIFT, 0x20)
@@ -173,10 +173,10 @@ def test_setting_default_and_fresh_read(monkeypatch, tmp_path):
     monkeypatch.delenv("CALENDAR_HOTKEY", raising=False)
     env_file = tmp_path / "설정.env"
     monkeypatch.setattr(config, "ENV_PATH", env_file)
+    assert config.Settings().calendar_hotkey == "off" and config.calendar_hotkey() == "off"   # 기본은 꺼짐
+    monkeypatch.setenv("CALENDAR_HOTKEY", "Ctrl+Shift+C")
     assert config.Settings().calendar_hotkey == "ctrl+shift+c" and config.calendar_hotkey() == "ctrl+shift+c"
-    monkeypatch.setenv("CALENDAR_HOTKEY", "OFF")
-    assert config.Settings().calendar_hotkey == "off" and config.calendar_hotkey() == "off"
     monkeypatch.setenv("CALENDAR_HOTKEY", "f9")         # 모르는 값이면 기본값
-    assert config.Settings().calendar_hotkey == "ctrl+shift+c"
+    assert config.Settings().calendar_hotkey == "off"
     env_file.write_text("CALENDAR_HOTKEY= Ctrl+Alt+Space \n", encoding="utf-8")   # 설정 창이 방금 저장한 값이 먼저
     assert config.calendar_hotkey() == "ctrl+alt+space"

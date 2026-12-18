@@ -623,7 +623,7 @@
         <section class="section">
           <h3 id="calHotkeyTitle">단축키</h3>
           <div class="segments" id="calHotkeys" role="radiogroup" aria-labelledby="calHotkeyTitle"></div>
-          <p class="hint">고른 조합은 다른 프로그램 안에서 쓰던 같은 키보다 먼저 먹습니다. 예를 들어 Ctrl + Shift + C 는 워드·파워포인트의 '서식 복사', 크롬·엣지의 '개발자 도구' 키이기도 합니다. 불편하면 다른 조합을 고르거나 '쓰지 않음'으로 두세요.</p>
+          <p class="hint">고른 조합은 다른 프로그램 안에서 쓰던 같은 키보다 먼저 먹습니다. 예를 들어 Ctrl + Shift + C 는 워드·파워포인트의 '서식 복사', 크롬·엣지의 '개발자 도구' 키이기도 합니다. 불편하면 다른 조합을 고르거나 '쓰지 않음'으로 두세요. 처음에는 '쓰지 않음'으로 되어 있습니다.</p>
           <p class="hint" id="calHotkeyNote" hidden>캘린더에서 연 설정 창이 아니어서, 바꾼 단축키는 캘린더를 다시 켜면 적용됩니다.</p>
         </section>
       </section>
@@ -792,7 +792,7 @@ function MockAPI() {
       plan_workdays: true
     },
     sticky: { color: "yellow", size: "medium", font: "medium" },
-    calendar: { hotkey: "ctrl+shift+c" },
+    calendar: { hotkey: "off" },
     school: { name: "", duties: "", senders: "", role: "교사", my_names: "" }
   };
 
@@ -940,7 +940,7 @@ function collectData() {
       size: pickedRadio("stickySize", "medium"),
       font: pickedRadio("stickyFont", "medium")
     },
-    calendar: { hotkey: pickedRadio("calHotkey", "ctrl+shift+c") },
+    calendar: { hotkey: pickedRadio("calHotkey", "off") },
     models: {
       analyze: joinModelSpec("analyze"),
       digest: joinModelSpec("digest"),
@@ -1198,9 +1198,9 @@ function populateForm(data) {
   renderStickyChoices("stickyFonts", "stickyFont", STICKY_FONTS, String(sticky.font || "medium"), false);
   updateStickyPreview();
 
-  const hotkey = String((data.calendar || {}).hotkey || "ctrl+shift+c");
+  const hotkey = String((data.calendar || {}).hotkey || "off");
   renderStickyChoices("calHotkeys", "calHotkey", CAL_HOTKEYS,
-    CAL_HOTKEYS.some((row) => row[0] === hotkey) ? hotkey : "ctrl+shift+c", false);
+    CAL_HOTKEYS.some((row) => row[0] === hotkey) ? hotkey : "off", false);
   $("calHotkeyNote").hidden = data.in_calendar !== false;
 
   setValue("schoolName", school.name);

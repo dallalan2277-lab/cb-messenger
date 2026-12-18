@@ -450,9 +450,9 @@ def test_plan_settings_reject_bad_times(tmp_path, env, m, n):
 
 def test_calendar_hotkey_load_and_save(tmp_path, env, monkeypatch):
     monkeypatch.delenv("CALENDAR_HOTKEY", raising=False)
+    assert _api(tmp_path).load()["calendar"] == {"hotkey": "off"}              # 기본은 꺼짐
+    monkeypatch.setenv("CALENDAR_HOTKEY", "ctrl+shift+c")
     assert _api(tmp_path).load()["calendar"] == {"hotkey": "ctrl+shift+c"}
-    monkeypatch.setenv("CALENDAR_HOTKEY", "off")
-    assert _api(tmp_path).load()["calendar"] == {"hotkey": "off"}
 
     assert _api(tmp_path).save(_data())["ok"] is True
     assert "CALENDAR_HOTKEY" not in env                           # 캘린더 탭 값이 안 오면 기존 값을 건드리지 않음

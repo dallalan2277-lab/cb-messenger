@@ -44,7 +44,7 @@ STICKY_LEVELS = ("small", "medium", "large")      # 새 메모 크기 · 글자 
 # 캘린더를 꺼내고 내리는 단축키 (설정 화면 '캘린더' 탭, 화면 순서). "off" = 안 씀. 실제 등록은 desktop_calendar/hotkey.py
 CALENDAR_HOTKEYS = ("ctrl+shift+c", "ctrl+alt+c", "ctrl+shift+space", "ctrl+alt+space")
 CALENDAR_HOTKEY_OFF = "off"
-CALENDAR_HOTKEY_DEFAULT = "ctrl+shift+c"
+CALENDAR_HOTKEY_DEFAULT = CALENDAR_HOTKEY_OFF   # 기본은 꺼짐: 켜 두면 워드·파워포인트의 Ctrl+Shift+C(서식 복사)를 가져감 → 설정 창에서 골라 켬
 
 
 def _choice(key: str, allowed: tuple, default: str) -> str:
