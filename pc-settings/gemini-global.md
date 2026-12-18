@@ -16,7 +16,12 @@
 
 ## 학습지·수업 화면 만들기 (어느 폴더 세션이든 공통, 2026-11-30)
 - 학습지·수업 화면을 새로 만들거나 크게 고칠 때는 어느 폴더에서 시작했든 `~/projects/classroom-hub/AGENTS.md`의 "학습지·수업 화면 제작 공통 규칙" 절을 먼저 읽고 따른다(규칙은 그 파일 한 곳에만 있다).
-- 디자인 참고 자료는 `~/projects/worksheet-design-library` 폴더에 있다(PC 설정 맞추기가 시작할 때·1시간마다 새로 받아 옴). 이 폴더가 없으면 사용자에게 알린다.
+
+## 디자인 작업은 Impeccable 참고 (어느 폴더 세션이든 공통, 2026-12-13 사용자)
+- 화면·웹페이지·앱 UI·학습지 화면을 새로 만들거나 모양(배치·글꼴·색·여백·움직임)을 크게 고치는 일을 맡으면 **코드를 쓰기 전에 `impeccable` 스킬을 읽고 따른다**(스킬 폴더의 `SKILL.md`). 지시문에 디자인 방향이 정해져 있으면 그 방향이 우선이고, Impeccable은 그 안에서 만들고 점검하는 데 쓴다.
+- 쓰지 않는 경우: 글자 한 줄·색 하나 같은 작은 수정, 화면 모양과 상관없는 기능·버그 수정.
+- **`~/.gemini/config/skills/impeccable`이 없으면 설치한다**: `npx impeccable install --providers=antigravity --scope=global`. 설치했으면 보고에 "Impeccable 설치함" 한 줄을 적는다. 설치가 안 되면 이유를 적고 작업은 이어 간다.
+- Impeccable 안에서도 그림은 위 "그림 맡았을 때" 규칙대로 이미지 생성으로 만든다.
 
 ## T3 Code에서 일할 때 (2026-12-05)
 - 총괄이든 위임받은 워커든 `t3-orchestration` 스킬을 따른다(역할·Workflows·공유 MD·검수·재개). 이 스킬과 개인 스킬의 원본은 비공개 저장소 `agent-skills`이고, `~/.gemini/config/skills`에 깔린 사본은 직접 고치지 않는다.
@@ -25,6 +30,11 @@
 - 사용자가 "TASK에게 일시켜줘", "태스크에게 일시켜줘", "Gemini Task에 맡겨줘", "구글드라이브 태스크로 보내줘"처럼 클라우드 Gemini Task 위임을 요청하면 `drive-gemini-task` 스킬(`~/.gemini/config/skills/drive-gemini-task/SKILL.md`)을 읽고 따른다.
 - 폴더: 구글 드라이브 `내 드라이브\Drive–Gemini 자동화\01_입력`(요청) → `02_결과`(결과). 가운데 글자는 하이픈 `-`이 아니라 엔대시 `–`(U+2013)다. 드라이브 글자(보통 `G:`)는 PC마다 다를 수 있다.
 - `.env`·비밀번호·`WEBHOOK_SECRET`·학생 개인정보 같은 민감 정보는 지시서에 넣지 않는다.
+
+## 유튜브 영상 받기: `yt-dlp` (2026-12-13)
+- 유튜브 영상·소리 원본이 필요하면 화면 조작이나 다운로더 앱 대신 `yt-dlp` 명령으로 받는다(`ffmpeg`·`ffprobe`도 함께 쓴다). 기본: `yt-dlp -S "res:720,vcodec:h264,acodec:m4a" --merge-output-format mp4 -o "$HOME\Videos\유튜브 저장\%(title)s [%(id)s].%(ext)s" <주소>`. 받기 전에 그 폴더에 같은 `[영상 ID]` 파일이 있는지 본다.
+- 명령이 없으면 직접 깔지 말고 사용자에게 알린다(`winget install -e --id yt-dlp.yt-dlp`, `yt-dlp.FFmpeg`).
+- 받은 영상·음원은 수업 준비·검증에만 쓰고, 저장소에 커밋하거나 다른 곳에 다시 올리지 않는다.
 
 ## 다른 AI와 협업: `cc-bridge` (2026-12-01)
 - Claude나 Codex의 의견·리뷰·교차검증이 필요하면 `cc-bridge ask --agent <claude|codex> --cwd "<작업폴더>" "<요청>"`으로 부른다. 긴 요청은 `--prompt-file <파일>`.
