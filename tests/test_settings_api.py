@@ -53,7 +53,7 @@ def test_load_has_every_section_and_no_secrets(tmp_path, env):
     (tmp_path / "prefs.json").write_text(json.dumps({"theme": "light"}), encoding="utf-8")
     r = _api(tmp_path, in_calendar=True).load()
     assert r["theme"] == "light" and r["in_calendar"] is True
-    assert {"models", "skip", "archive", "mail", "notify", "sticky", "school", "providers", "model_hints"} <= set(r)
+    assert {"models", "skip", "archive", "mail", "notify", "sticky", "calendar", "school", "providers", "model_hints"} <= set(r)
     assert "memo" not in r                                       # 옛 메모 설정 칸은 없앰
     assert [p["id"] for p in r["providers"]][:2] == ["chatgpt_plan", "claude_cli"]
     assert r["mail"]["password_saved"] is False
@@ -71,7 +71,8 @@ def test_theme_defaults_to_dark_when_prefs_missing_or_broken(tmp_path, env):
 def test_save_writes_same_keys_as_old_dialog(tmp_path, env):
     calls = []
     r = _api(tmp_path, on_saved=lambda: calls.append(1) or {"ok": True}).save(_data())
-    assert r == {"ok": True, "error": "", "restarted": True, "restart_error": ""} and calls == [1]
+    assert r == {"ok": True, "error": "", "restarted": True, "restart_error": "", "hotkey_error": "",
+                 "hotkey": ""} and calls == [1]
     assert env["AI_ANALYZE"] == "chatgpt_plan:gpt-5.6-sol"
     assert env["AI_DIGEST"] == "chatgpt_plan:gpt-5.6-sol"        # 비우면 분석 모델과 같게
     assert env["AI_FALLBACK"] == "claude_cli:opus" and env["AI_REASONING"] == "low"
@@ -445,3 +446,34 @@ def test_plan_settings_reject_bad_times(tmp_path, env, m, n):
     else:
         r = _api(tmp_path).save(d)
         assert r["ok"] is False and "정리 시각" in r["error"]
+
+
+def test_calendar_hotkey_load_and_save(tmp_path, env, monkeypatch):
+    monkeypatch.delenv("CALENDAR_HOTKEY", raising=False)
+    assert _api(tmp_path).load()["calendar"] == {"hotkey": "off"}              # 기본은 꺼짐
+    monkeypatch.setenv("CALENDAR_HOTKEY", "ctrl+shift+c")
+    assert _api(tmp_path).load()["calendar"] == {"hotkey": "ctrl+shift+c"}
+
+    assert _api(tmp_path).save(_data())["ok"] is True
+    assert "CALENDAR_HOTKEY" not in env                           # 캘린더 탭 값이 안 오면 기존 값을 건드리지 않음
+    data = _data()
+    data["calendar"] = {"hotkey": " Ctrl+Alt+Space "}
+    assert _api(tmp_path).save(data)["ok"] is True and env["CALENDAR_HOTKEY"] == "ctrl+alt+space"
+    data["calendar"] = {"hotkey": "off"}
+    assert _api(tmp_path).save(data)["ok"] is True and env["CALENDAR_HOTKEY"] == "off"
+    env.clear()
+    for bad in ("f9", "ctrl+c\nAI_ANALYZE=fake", 3, None):          # 정해 둔 조합이 아니면 저장하지 않음
+        data["calendar"] = {"hotkey": bad}
+        assert _api(tmp_path).save(data)["ok"] is True and "CALENDAR_HOTKEY" not in env
+    data["calendar"] = "깨진 값"
+    assert _api(tmp_path).save(data)["ok"] is True and "CALENDAR_HOTKEY" not in env
+
+
+def test_save_passes_on_hotkey_problem_from_calendar(tmp_path, env):
+    """고른 단축키를 다른 프로그램이 쓰고 있으면 캘린더가 알려 준 이유를 저장 결과에 실어 화면에 보임"""
+    reply = {"ok": True, "hotkey_error": "단축키 Ctrl + Alt + C 는 못 씁니다.", "hotkey": "ctrl+shift+c"}
+    r = _api(tmp_path, on_saved=lambda: reply).save(_data())
+    assert r["ok"] is True and r["restarted"] is True and r["hotkey_error"] == "단축키 Ctrl + Alt + C 는 못 씁니다."
+    assert r["hotkey"] == "ctrl+shift+c"                              # 실제로 살아 있는 조합 (화면이 고른 칸을 되돌림)
+    r = _api(tmp_path).save(_data())                                  # 캘린더 없이 연 설정 창
+    assert r["hotkey_error"] == "" and r["hotkey"] == ""

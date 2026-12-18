@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 HERE = Path(__file__).resolve().parent
 TITLE = "충북메신저AI_바탕화면캘린더"
 DESKTOP_CLASSES = ("Progman", "WorkerW")
+_HOTKEY_APPLY_LOCK = threading.Lock()
 SNAP = {  # (가로 비율, 세로 비율, 가로 위치)
     "right": (0.66, 1.0, "right"),
     "left": (0.66, 1.0, "left"),
@@ -136,6 +137,13 @@ class Win32:
             return int(self.user32.GetDpiForWindow(hwnd) or 0) or 96
         except Exception:  # noqa: BLE001  (옛 Windows 에는 이 함수가 없음)
             return 96
+
+    def is_window(self, hwnd) -> bool:
+        return bool(hwnd) and bool(self.user32.IsWindow(hwnd))
+
+    def set_foreground(self, hwnd) -> bool:
+        """다른 창에 입력을 넘겨 봄 (단축키로 캘린더를 내릴 때). Windows 가 막을 수 있으니 결과는 호출한 쪽이 확인"""
+        return bool(self.user32.SetForegroundWindow(hwnd))
 
     def activate(self, hwnd) -> bool:
         """맨 앞으로 올리고 입력을 받게 해 봄. Windows 가 막으면(다른 프로그램이 앞에 있을 때) 억지로 하지 않음
@@ -377,6 +385,11 @@ class Host(WindowDrag):
                      "TopLevelWindowForOverflowXamlIsland", "Xaml_WindowedPopupClass")
     _label = "캘린더 창"
     _sticky = None          # sticky_windows.StickyManager (run 에서 붙임). 테스트 때는 None
+    _hotkey = None          # hotkey.HotkeyListener (run 에서 붙임). 테스트 때는 None
+    _hotkey_retry = None    # (다시 등록해 볼 시각, 그다음 간격 초). 켜 두라는 설정인데 등록하지 못한 동안만
+    HOTKEY_RETRY = (2.0, 30.0)   # 다시 해 보는 간격: 처음, 가장 길게 (실패할 때마다 두 배)
+    _hotkey_setting = None  # 마지막으로 등록해 본 설정 값 (등록에 실패했어도). 설정이 '이번에 바뀌었는지' 가리는 기준
+    _last_other = 0         # 마지막으로 앞에 있던 '다른 프로그램' 창 — 단축키로 내릴 때 입력을 돌려줄 곳
 
     def __init__(self, api: CalendarAPI):
         self.api = api
@@ -426,6 +439,10 @@ class Host(WindowDrag):
                 self._tick()
             except Exception as e:  # noqa: BLE001
                 log.debug("keep_on_desktop: %s", e)
+            try:
+                self._retry_hotkey()
+            except Exception as e:  # noqa: BLE001
+                log.debug("retry_hotkey: %s", e)
 
     def _tick(self):
         """최소화되면 되살리고, 화면 밖이면 되돌리고, 바탕화면을 보는 중·트레이로 꺼낸 직후면 위로, 아니면 맨 아래로.
@@ -441,6 +458,7 @@ class Host(WindowDrag):
                 self._restore_if_hidden()
                 self._fix_offscreen()
             fg, cls = self.w32.foreground_class()
+            self._note_other(fg, cls)
             notes = mgr.tick(fg) if mgr is not None else []   # 입력을 받는 중·끄는 중인 메모 창은 빠져 있음
             now = time.monotonic()
             on_desktop = cls in DESKTOP_CLASSES
@@ -518,11 +536,129 @@ class Host(WindowDrag):
             except Exception as e:  # noqa: BLE001
                 log.debug("peek: %s", e)
                 ok = False
-            if ok:
+            if ok and self.w32.foreground_class()[0] == self.hwnd:
                 self._peek_until = 0.0   # 입력을 받는 앞 창이 됨 → 다른 창을 누르면 바로 뒤로 (_tick)
+            # (Windows 가 됐다고 했지만 아직 앞 창이 아니면 PEEK_SEC 동안 앞에 둠 — 바로 다음 점검에서 다시 묻히지 않게)
             return ok
 
     _peek_from = None
+
+    # -- 단축키 (hotkey.py): 누르면 꺼내고, 나와 있을 때 다시 누르면 내림
+    def _note_other(self, fg, cls):
+        """앞에 있는 창이 다른 프로그램이면 기억해 둠 (캘린더·메모 창·바탕화면·작업 표시줄은 아님)"""
+        mgr = self._sticky
+        if fg and fg != self.hwnd and cls not in DESKTOP_CLASSES and cls not in self.SHELL_CLASSES \
+                and not (mgr is not None and mgr.owns(fg)):
+            self._last_other = fg
+
+    def _give_focus_back(self) -> bool:
+        """캘린더를 쓰기 전에 앞에 있던 프로그램에 입력을 돌려줌. 실제로 넘어갔을 때만 True
+        (그 창이 닫혔거나 작게 접혔거나 Windows 가 막으면 False — 그때는 캘린더를 내리지 않음)"""
+        prev = self._last_other
+        try:
+            if not prev or not self.w32.is_window(prev) or not self.w32.is_visible(prev) \
+                    or self.w32.is_minimized(prev):
+                self._last_other = 0
+                return False
+            moved = self.w32.set_foreground(prev)
+            return bool(moved) and self.w32.foreground_class()[0] != self.hwnd
+        except Exception as e:  # noqa: BLE001
+            log.debug("give_focus_back: %s", e)
+            return False
+
+    def toggle(self) -> str:
+        """단축키를 눌렀을 때: 캘린더가 앞에 나와 있으면 내리고, 아니면 꺼냄 (트레이 아이콘 클릭과 같은 꺼내기).
+        돌려주는 값: "up"(꺼냄) · "down"(내림) · ""(그대로 둠 — 끄는 중이거나, 캘린더를 쓰는 중인데 입력을 넘길 창이 없음).
+        쓰는 중인 캘린더를 내릴 때는 먼저 앞의 프로그램에 입력을 돌려줌: 안 그러면 가려진 캘린더에 글자가 들어감."""
+        with self._lock:
+            if not self.hwnd or self._drag_paused():
+                return ""
+            fg, cls = self.w32.foreground_class()
+            self._note_other(fg, cls)
+            using = self.visible and fg == self.hwnd
+            if using or (self.visible and time.monotonic() < self._peek_until):
+                if using and not self._give_focus_back():
+                    return ""
+                self._peek_until = 0.0
+                result = "down"
+            else:
+                self.peek()
+                result = "up"
+            try:
+                self._tick()    # 메모 창까지 겹침 순서를 바로 맞춤 (1초 점검을 기다리지 않게). 잠금은 같은 스레드라 다시 잡힘
+            except Exception as e:  # noqa: BLE001
+                log.debug("toggle: %s", e)
+            return result
+
+    def apply_hotkey(self, revert_setting: bool = False) -> str:
+        """설정의 단축키를 (다시) 등록. 못 쓰면 사용자에게 보일 이유 한 줄, 됐거나 안 쓰는 설정이면 빈 글.
+        새 조합을 등록하지 못하면 쓰던 조합을 그대로 살려 둠.
+        revert_setting: 설정 창에서 방금 바꾼 경우 — 못 쓴 조합이 설정에 남지 않게 바꾸기 전 값으로 되돌려 적음
+        (안 그러면 다음에 켤 때 그 조합을 또 못 써서 단축키가 꺼진 채가 됨). 켤 때는 설정을 건드리지 않음.
+        설정 값이 그대로인데 여전히 못 쓰는 경우(켤 때 이미 실패한 조합을 다른 탭만 고쳐 다시 저장)는 한 번 더
+        등록해 보기만 하고 조용히 넘어감 — 사용자가 바꾸지 않은 설정을 꺼짐으로 고쳐 적지 않음."""
+        listener = self._hotkey
+        if listener is None:
+            return ""
+        from .. import config
+        from . import hotkey
+        with _HOTKEY_APPLY_LOCK:        # 저장이 겹쳐도 '쓰던 조합' 판단이 꼬이지 않게 한 번에 하나씩
+            try:
+                return self._apply_hotkey(listener, config, hotkey, revert_setting)
+            finally:     # 켜 두라는 설정인데 지금 꺼져 있으면 조금 뒤부터 다시 등록해 봄 (_retry_hotkey)
+                off = self._hotkey_setting not in (None, hotkey.OFF) and listener.spec == hotkey.OFF
+                self._hotkey_retry = (time.monotonic() + self.HOTKEY_RETRY[0], self.HOTKEY_RETRY[0]) if off else None
+
+    def _retry_hotkey(self):
+        """등록하지 못한 단축키를 가끔 다시 등록해 봄 (1초 점검에서 부름. 때가 안 됐으면 아무 일도 안 함).
+        캘린더를 껐다가 바로 켜면 먼저 것이 아직 키를 쥐고 있어 등록이 실패하고, 다른 프로그램이 잠깐 쓰다 놓기도 함
+        → 한 번 실패했다고 다음에 켤 때까지 꺼진 채로 두지 않음."""
+        plan, listener = self._hotkey_retry, self._hotkey
+        if plan is None or listener is None or time.monotonic() < plan[0]:
+            return
+        if not _HOTKEY_APPLY_LOCK.acquire(blocking=False):
+            return                       # 설정 저장이 등록하는 중 → 다음 점검 때
+        try:
+            from .. import config
+            from . import hotkey
+            want = config.calendar_hotkey()
+            if want == hotkey.OFF or listener.spec != hotkey.OFF:
+                self._hotkey_retry = None          # 끄기로 했거나, 이미 어떤 조합이 살아 있음
+            elif listener.start(want):
+                self._hotkey_retry, self._hotkey_setting = None, want
+                log.info("단축키 %s 를 다시 등록했습니다.", hotkey.label(want))
+            else:
+                step = min(plan[1] * 2, self.HOTKEY_RETRY[1])
+                self._hotkey_retry = (time.monotonic() + step, step)
+        finally:
+            _HOTKEY_APPLY_LOCK.release()
+
+    def _apply_hotkey(self, listener, config, hotkey, revert_setting: bool) -> str:
+        want, old = config.calendar_hotkey(), listener.spec
+        before, self._hotkey_setting = self._hotkey_setting, want
+        if want == old:
+            return ""
+        if want == hotkey.OFF:
+            listener.stop()
+            return ""
+        if listener.start(want):
+            return ""
+        if want == before:           # 바뀐 것이 없음: 전에도 못 쓰던 조합 그대로 (다시 해 봤지만 여전히 안 됨)
+            return ""
+        msg = f"단축키 {hotkey.label(want)} 는 다른 프로그램이 이미 쓰고 있어 등록하지 못했습니다."
+        if old == hotkey.OFF:
+            msg += " 지금은 단축키가 꺼져 있습니다." if revert_setting else " 그 프로그램이 놓으면 자동으로 다시 등록합니다."
+        elif listener.start(old):
+            msg += f" 쓰던 {hotkey.label(old)} 는 그대로 쓸 수 있습니다."
+        else:
+            msg += f" 쓰던 {hotkey.label(old)} 도 다시 등록하지 못해 지금은 단축키가 꺼져 있습니다."
+        if revert_setting and before is not None:
+            try:
+                config.save_env({"CALENDAR_HOTKEY": before})
+                self._hotkey_setting = before
+            except OSError as e:
+                log.warning("단축키 설정을 되돌려 적지 못했습니다: %s", e)
+        return msg + " 설정의 '캘린더' 탭에서 다른 조합을 골라 주세요."
 
     def _save(self):
         r = self._normal_rect()
@@ -753,6 +889,7 @@ class Shutdown:
             self._done = True
             host = self.host
             steps = (
+                ("단축키", lambda: self._stop(getattr(host, "_hotkey", None))),
                 ("트레이 아이콘", lambda: self._stop(icon or getattr(host, "_tray", None))),
                 ("오늘 할 일 정리", lambda: self._stop(getattr(host, "_plan", None))),
                 ("설정 창", self._settings),       # 설정 창이 열려 있으면 함께 닫음
@@ -855,6 +992,14 @@ def run(settings, with_watch: bool = False):
         except Exception as e:  # noqa: BLE001
             log.error("스티커 메모 창을 열지 못했습니다: %s", e)
         host._tray = start_tray(host, on_quit)
+        try:   # 캘린더를 꺼내고 내리는 단축키 (등록하지 못해도 캘린더는 그대로 씀)
+            from .hotkey import HotkeyListener
+            host._hotkey = HotkeyListener(host.toggle)
+            problem = host.apply_hotkey()
+            if problem:
+                log.warning("%s", problem)
+        except Exception as e:  # noqa: BLE001
+            log.error("단축키를 등록하지 못했습니다: %s", e)
         if with_watch:
             api._watch_on_change = host.refresh   # 시작이 실패해도 [감시 다시 시작]으로 켤 수 있게
             try:

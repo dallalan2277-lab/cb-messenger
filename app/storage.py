@@ -1294,6 +1294,25 @@ class Storage:
         self.conn.commit()
         return cur.rowcount > 0
 
+    def set_done_many(self, message_ids, done: bool = True) -> list[int]:
+        """여러 소식을 한 번에 처리 완료(또는 되돌림). 실제로 상태가 바뀐 번호만 돌려줌
+        (이미 처리한 것·없는 번호는 빠짐 → 화면의 [되돌리기]가 원래 처리돼 있던 것까지 풀지 않게)."""
+        ids = sorted({int(i) for i in message_ids})
+        if not ids:
+            return []
+        changed: list[int] = []
+        self._begin()
+        with self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")                   # 고르고 바꾸는 사이 다른 연결이 끼어들지 않게
+            for start in range(0, len(ids), 500):                   # SQLite 변수 개수 제한 안쪽으로
+                part = ids[start:start + 500]
+                q = ",".join("?" * len(part))
+                changed += [r[0] for r in self.conn.execute(
+                    f"SELECT id FROM messages WHERE IFNULL(done, 0) != ? AND id IN ({q})", [int(done), *part])]
+                self.conn.execute(f"UPDATE messages SET done=? WHERE IFNULL(done, 0) != ? AND id IN ({q})",
+                                  [int(done), int(done), *part])
+        return changed
+
     def is_done(self, message_id: int) -> bool:
         r = self.conn.execute("SELECT done FROM messages WHERE id=?", (message_id,)).fetchone()
         return bool(r and r["done"])

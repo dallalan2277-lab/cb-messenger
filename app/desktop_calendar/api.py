@@ -244,6 +244,16 @@ class CalendarAPI:
     def set_done(self, message_id: int, done: bool = True) -> dict:
         return {"ok": self._storage.set_done(int(message_id), bool(done))}
 
+    @_locked
+    def set_done_many(self, message_ids, done: bool = True) -> dict:
+        """[모두 처리 완료]: 화면에 보이던 소식 번호만 받음 (그 사이 새로 온 것은 안 건드림).
+        changed = 실제로 바뀐 번호 → 화면의 [되돌리기]가 그것만 되돌림. 프로그램 안의 표시만 바뀌고 메신저·메일 서버는 그대로."""
+        if not isinstance(message_ids, list) or len(message_ids) > 500 or not isinstance(done, bool) \
+                or not all(isinstance(i, int) and not isinstance(i, bool) and 0 < i < 2 ** 63 for i in message_ids):
+            return {"ok": False, "changed": [], "error": "처리할 소식 목록을 확인해 주세요."}
+        changed = self._storage.set_done_many(message_ids, done)
+        return {"ok": True, "changed": changed, "error": ""}
+
     # ---------- 오늘 할 일 순서 (능동 비서) ----------
     @staticmethod
     def _now() -> datetime:
@@ -327,10 +337,20 @@ class CalendarAPI:
         if host is not None and hasattr(host, "settings_changed"):
             host.settings_changed()        # 화면이 설정에 딸린 상태를 다시 읽기
         self._note_notify(None, "settings", sync=False)   # 붙인 메모 창들이 글자 크기 설정을 다시 읽게
+        hotkey_error = ""
+        if host is not None and hasattr(host, "apply_hotkey"):
+            try:
+                # 단축키를 새 설정으로 다시 등록 (못 쓰는 조합이면 설정도 쓰던 조합으로 되돌려 적음)
+                hotkey_error = str(host.apply_hotkey(revert_setting=True) or "")
+            except Exception as e:  # noqa: BLE001
+                log.warning("단축키를 다시 등록하지 못했습니다: %s", e)
         r = self.restart_watch()
         host = self._host
         if host is not None and hasattr(host, "refresh"):
             host.refresh()
+        if hotkey_error:     # hotkey: 되돌려 적은 설정 값 — 설정 창이 고른 칸을 그것으로 되돌림
+            kept = str(getattr(host, "_hotkey_setting", "") or "")
+            r = {**(r or {}), "hotkey_error": hotkey_error, "hotkey": kept}
         return r
 
     @_locked
