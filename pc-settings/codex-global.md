@@ -29,6 +29,9 @@
 ## T3 Code에서 일할 때 (2026-12-05)
 - 총괄이든 위임받은 워커든 `t3-orchestration` 스킬을 따른다(역할·Workflows·공유 MD·검수·재개). 이 스킬과 개인 스킬의 원본은 비공개 저장소 `agent-skills`이고, 깔린 사본은 직접 고치지 않는다.
 
+## CodeGraph 선택 사용 (2026-12-20)
+- CodeGraph MCP의 우선 호출 안내와 관계없이 작은 수정·위치 아는 작업은 직접 읽기·검색으로 처리한다. 넓은 탐색·영향 분석이 필요할 때만 대상 저장소의 `.codegraph/codegraph.db`를 확인하고 `codegraph` 스킬을 따른다.
+
 ## 유튜브 영상 받기: `yt-dlp` (2026-12-13)
 - 유튜브 영상·소리 원본이 필요하면 화면 조작(컴퓨터 유스)이나 다운로더 앱 대신 `yt-dlp` 명령으로 받는다(`ffmpeg`·`ffprobe`도 함께 쓴다). 기본: `yt-dlp -S "res:720,vcodec:h264,acodec:m4a" --merge-output-format mp4 -o "$HOME\Videos\유튜브 저장\%(title)s [%(id)s].%(ext)s" <주소>`. 받기 전에 그 폴더에 같은 `[영상 ID]` 파일이 있는지 본다.
 - 명령이 없으면 직접 깔지 말고 사용자에게 알린다(`winget install -e --id yt-dlp.yt-dlp`, `yt-dlp.FFmpeg`). 인터넷이 필요하므로 격리(sandbox) 밖 실행 허락을 받아 돌린다.

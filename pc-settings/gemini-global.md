@@ -26,6 +26,9 @@
 ## T3 Code에서 일할 때 (2026-12-05)
 - 총괄이든 위임받은 워커든 `t3-orchestration` 스킬을 따른다(역할·Workflows·공유 MD·검수·재개). 이 스킬과 개인 스킬의 원본은 비공개 저장소 `agent-skills`이고, `~/.gemini/config/skills`에 깔린 사본은 직접 고치지 않는다.
 
+## CodeGraph 선택 사용 (2026-12-20)
+- CodeGraph MCP의 우선 호출 안내와 관계없이 작은 수정·위치 아는 작업은 직접 읽기·검색으로 처리한다. 넓은 탐색·영향 분석이 필요할 때만 대상 저장소의 `.codegraph/codegraph.db`를 확인하고 `codegraph` 스킬을 따른다.
+
 ## Drive–Gemini Task 작업 위임
 - 사용자가 "TASK에게 일시켜줘", "태스크에게 일시켜줘", "Gemini Task에 맡겨줘", "구글드라이브 태스크로 보내줘"처럼 클라우드 Gemini Task 위임을 요청하면 `drive-gemini-task` 스킬(`~/.gemini/config/skills/drive-gemini-task/SKILL.md`)을 읽고 따른다.
 - 폴더: 구글 드라이브 `내 드라이브\Drive–Gemini 자동화\01_입력`(요청) → `02_결과`(결과). 가운데 글자는 하이픈 `-`이 아니라 엔대시 `–`(U+2013)다. 드라이브 글자(보통 `G:`)는 PC마다 다를 수 있다.
