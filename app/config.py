@@ -95,6 +95,7 @@ class Settings:
     archive_local_dir: str = field(default_factory=lambda: _env("ARCHIVE_LOCAL_DIR") or str(
         DATA_DIR / "쪽지기록"))
     archive_gdrive_enabled: bool = field(default_factory=lambda: _bool("ARCHIVE_GDRIVE", False))
+    archive_gdrive_calendar: bool = field(default_factory=lambda: _bool("ARCHIVE_GDRIVE_CALENDAR", False))
     archive_gdrive_dir: str = _f("ARCHIVE_GDRIVE_DIR", "")            # 비우면 자동으로 찾음
     archive_format: str = _f("ARCHIVE_FORMAT", "txt")                 # txt | md
     archive_gdrive_redact: bool = field(default_factory=lambda: _bool("ARCHIVE_GDRIVE_REDACT", True))

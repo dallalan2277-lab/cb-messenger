@@ -26,7 +26,8 @@ def redact(text: str, names: list[str] | None = None) -> str:
     out = text
     for label, pat in _PATTERNS:
         out = pat.sub(label, out)
-    for i, name in enumerate(sorted(set(names or []), key=len, reverse=True)):
+    # 길이가 같은 이름도 실행할 때마다 같은 번호로 가린다 (일정 파일의 불필요한 갱신 방지).
+    for i, name in enumerate(sorted(set(names or []), key=lambda n: (-len(n), n))):
         if name:
             out = out.replace(name, f"[이름{i + 1}]")
     return out
