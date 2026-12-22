@@ -85,6 +85,18 @@ def test_save_writes_same_keys_as_old_dialog(tmp_path, env):
     assert env["MY_NAMES"] == "홍길동,길동이 X=1"                    # 한 줄로, 빈 이름은 뺌
 
 
+def test_calendar_drive_requires_opt_in_and_round_trips(tmp_path, env, monkeypatch):
+    monkeypatch.delenv("ARCHIVE_GDRIVE_CALENDAR", raising=False)
+    api = _api(tmp_path)
+    assert api.load()["archive"]["gdrive_calendar"] is False
+    assert api.save(_data(archive={"gdrive_on": True, "gdrive_calendar": True}))["ok"]
+    assert env["ARCHIVE_GDRIVE_CALENDAR"] == "true"
+    monkeypatch.setenv("ARCHIVE_GDRIVE_CALENDAR", env["ARCHIVE_GDRIVE_CALENDAR"])
+    assert api.load()["archive"]["gdrive_calendar"] is True
+    assert api.save(_data(archive={"gdrive_calendar": False}))["ok"]
+    assert env["ARCHIVE_GDRIVE_CALENDAR"] == "false"
+
+
 def test_save_without_calendar_reports_not_restarted(tmp_path, env):
     assert _api(tmp_path).save(_data())["restarted"] is False
 

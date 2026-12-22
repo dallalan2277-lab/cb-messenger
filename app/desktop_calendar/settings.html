@@ -416,7 +416,7 @@
 
       <section class="pane" id="pane-storage" role="tabpanel" aria-labelledby="tab-storage" hidden>
         <h2>저장</h2>
-        <p class="lead">쪽지 원문·요약 보관</p>
+        <p class="lead">쪽지와 캘린더 일정 보관</p>
         <p class="help">메신저에서 읽은 쪽지를 월별 파일(쪽지원문_2026-11.txt, 쪽지요약_2026-11.txt)에 덧붙여 남깁니다. 보안 쪽지는 기록하지 않습니다. 두 곳을 따로 켜고 끌 수 있습니다.</p>
 
         <section class="section">
@@ -452,9 +452,14 @@
             <p class="hint" id="gdriveHint"></p>
             <div class="check-row">
               <input id="gdriveRedact" type="checkbox">
-              <label for="gdriveRedact">드라이브에는 개인정보를 가리고 저장 (전화번호·주민번호·등록한 이름 등) — 권장</label>
+              <label for="gdriveRedact">쪽지 원문의 개인정보를 가리고 저장 (전화번호·주민번호·등록한 이름 등) — 권장</label>
             </div>
-            <p class="hint">드라이브에 못 쓰면(동기화 꺼짐 등) 이 PC의 '드라이브_대기' 폴더에 임시로 쌓았다가 다음 감시 시작 때 옮깁니다.</p>
+            <p class="hint">드라이브에 저장하지 못한 쪽지는 이 PC의 '드라이브_대기' 폴더에 보관했다가 다음 감시 시작 때 옮깁니다.</p>
+            <div class="check-row">
+              <input id="gdriveCalendar" type="checkbox">
+              <label for="gdriveCalendar">확정 일정도 함께 저장</label>
+            </div>
+            <p class="hint">날짜·시간·제목·장소를 ‘캘린더_일정.txt’ 한 파일에 갱신합니다. 전화번호와 등록한 이름 등은 항상 가립니다. 같은 폴더를 쓰는 PC 중 한 대에서만 켜세요.</p>
           </div>
         </section>
 
@@ -763,6 +768,7 @@ function MockAPI() {
       local_on: true,
       local_dir: "",
       gdrive_on: false,
+      gdrive_calendar: false,
       gdrive_dir: "",
       gdrive_hint: "비워 두면 자동: G:\\내 드라이브\\충북메신저AI_쪽지기록",
       gdrive_redact: true,
@@ -955,6 +961,7 @@ function collectData() {
       local_on: $("localOn").checked,
       local_dir: $("localDir").value,
       gdrive_on: $("gdriveOn").checked,
+      gdrive_calendar: $("gdriveCalendar").checked,
       gdrive_dir: $("gdriveDir").value,
       gdrive_redact: $("gdriveRedact").checked,
       format: format ? format.value : "txt",
@@ -1165,6 +1172,8 @@ function populateForm(data) {
   setChecked("localOn", archive.local_on);
   setValue("localDir", archive.local_dir);
   setChecked("gdriveOn", archive.gdrive_on);
+  setChecked("gdriveCalendar", archive.gdrive_calendar);
+  $("gdriveCalendar").disabled = !$("gdriveOn").checked;
   setValue("gdriveDir", archive.gdrive_dir);
   $("gdriveHint").textContent = String(archive.gdrive_hint || "");
   setChecked("gdriveRedact", archive.gdrive_redact);
@@ -1651,6 +1660,9 @@ function bindUI() {
   $("claudeRefresh").addEventListener("click", () => { void manualClaudeRefresh(); });
   $("pickLocal").addEventListener("click", () => { void pickFolder("localDir"); });
   $("pickGdrive").addEventListener("click", () => { void pickFolder("gdriveDir"); });
+  $("gdriveOn").addEventListener("change", () => {
+    $("gdriveCalendar").disabled = !$("gdriveOn").checked;
+  });
   $("mailConnect").addEventListener("click", () => { void connectMail(); });
   $("mailDisconnect").addEventListener("click", () => {
     $("mailDisconnectConfirm").hidden = false;

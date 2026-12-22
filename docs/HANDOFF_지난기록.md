@@ -419,3 +419,11 @@ OpenAI 최신 모델 중 일부는 `temperature` 를 지원하지 않으므로 �
 - **배포**: PR #6 → `gh pr merge 6 --merge --match-head-commit 08fdf29…` → `git diff 08fdf29 origin/main` 빈 것 → `gh release create v0.12.0 <exe> <exe>.sha256 --generate-notes --target main --latest`. 확인: `check_latest(저장소, "0.11.0")`·`("0.12.0-beta.3")` → 0.12.0, 내려받은 파일 해시 같음, `"0.12.0"` → 없음.
 - **이 PC 설치**: sqlite 백업 → 캘린더 `taskkill /PID`(4초) → 조용한 설치 → 캘린더가 `calendar --watch` 로 다시 켜짐, 제어판 0.12.0, 설치된 `calendar.html` 같음, 표별 줄 수·메모 해시 같음, 기록에 새 오류 없음. 처리 상태는 쪽지 1건(id 가장 큰 것)이 처리 완료로 바뀜(설치 사이 사용자가 처리한 것으로 보임). 참고: `Start-Process -Wait` 는 설치 프로그램이 다시 띄운 캘린더까지 기다려 끝나지 않음 → 다음엔 설치 프로그램 PID 만 기다릴 것.
 - **못 본 것**: 0.11.0 이 깔린 다른 PC 에서 [업데이트] 로 한 바퀴 · 단축키가 손으로 안 되던 원인 · PR 쪽 Gemini 검토(기다리지 않음).
+
+### 2-28. 확정 일정을 구글 드라이브 쪽지 폴더에 함께 저장 — 2026-12-21
+- 사용자가 같은 일정이 계속 쌓이지 않게 확정 일정 파일 하나를 갱신하는 방식과 개인정보 가림을 승인. GALAXY001에서 `feature/calendar-hotkey`의 73b3c1b 기준 `feature/calendar-drive`로 작업. 기존 수집기 변경 두 개와 백업 두 개는 건드리지 않음.
+- 기존 사용자 일정 자동 공개를 막기 위해 새 항목 `ARCHIVE_GDRIVE_CALENDAR`는 기본 꺼짐. `ARCHIVE_GDRIVE`와 둘 다 켜면 바탕화면 캘린더 실행 중 쪽지 감시와 독립적으로 작동. 여러 PC가 같은 파일을 덮어쓰지 않게 한 대에서만 사용.
+- `app/extensions/calendar_drive.py`에서 읽기 전용 DB 연결로 변경을 3초마다 확인. 확정 일정 전체의 날짜·시간·제목·장소만 `캘린더_일정.txt`에 반영. 제목·장소는 항상 가림. 날짜가 계좌번호로 가려지지 않도록 형식 검사로 구분. 내용 같으면 갱신 생략, 쓰기 실패 시 30초 뒤 최신본 재시도. 설정을 끄거나 폴더 변경 시 기존 파일은 남김.
+- 임시 CBM_HOME과 가상 DB로 설정 저장→파일 갱신→끄기 연동, 설정 JS 구문, 전체 pytest 736 통과·1 건너뜀·기존 `test_cancel_resolution_and_repeat` 두 경우 실패. 실사용 정보나 실제 드라이브로 시험하지 않음.
+- 2026-12-21 사용자 설치 요청으로 `0.13.0-beta.1` 제작. HEAD의 git archive ZIP에 이번 실행 코드·설정 예시·버전만 덮어 PyInstaller + Inno Setup 6으로 빌드. `packaging/Output/CBMessengerAI_Setup_0.13.0-beta.1.exe`. 묶은 앱을 임시 CBM_HOME에서 실행해 가상 확정 일정만 저장, 이름 가림, 메모 제외, 변경 없을 때 수정 시각 유지 확인.
+- 0.12.0 정상 종료 후 설치판 자료 폴더의 `data/backup/before-0.13.0-beta.1_20261221-120851`에 DB와 환경설정 파일 백업(크기 대조). 설치 종료 코드 0, 등록 버전·실행 파일과 설정 화면 해시·자동 시작 등록·`calendar --watch` 재실행 및 응답 확인. 실제 일정 저장은 기본 꺼짐 그대로. 커밋·푸시·외부 배포 안 함.

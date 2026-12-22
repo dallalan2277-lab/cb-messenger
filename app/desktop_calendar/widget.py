@@ -761,6 +761,9 @@ class Host(WindowDrag):
 
     def settings_changed(self):
         """설정 창에서 저장한 뒤: 화면이 설정을 다시 읽어 그림"""
+        if getattr(self, "_calendar_drive", None):
+            from ..config import get_settings
+            self._calendar_drive.configure(get_settings())
         self._eval("window.calendarSettingsChanged && window.calendarSettingsChanged()")
 
     def refresh(self):
@@ -892,6 +895,7 @@ class Shutdown:
                 ("단축키", lambda: self._stop(getattr(host, "_hotkey", None))),
                 ("트레이 아이콘", lambda: self._stop(icon or getattr(host, "_tray", None))),
                 ("오늘 할 일 정리", lambda: self._stop(getattr(host, "_plan", None))),
+                ("확정 일정 저장", lambda: self._stop(getattr(host, "_calendar_drive", None))),
                 ("설정 창", self._settings),       # 설정 창이 열려 있으면 함께 닫음
                 ("스티커 메모 창", self._notes),   # 붙임 상태는 그대로 — 다음에 켜면 다시 나옴
             )
@@ -985,6 +989,11 @@ def run(settings, with_watch: bool = False):
 
     def started():
         host.setup()
+        try:
+            from ..extensions.calendar_drive import CalendarDrive
+            host._calendar_drive = CalendarDrive(settings).start()
+        except Exception as e:  # 드라이브 저장 문제로 다른 기능의 시작을 막지 않는다.
+            log.warning("확정 일정 저장을 시작하지 못했습니다 (%s).", type(e).__name__)
         try:   # 바탕화면에 붙여 둔 스티커 메모 창 (실패해도 캘린더는 그대로 씀)
             from .sticky_windows import StickyManager
             host._sticky = StickyManager(api, host)
