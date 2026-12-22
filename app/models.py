@@ -18,6 +18,9 @@ class Message:
     id: Optional[int] = None       # DB 저장 후 부여
     subject: str = ""              # 메일 제목 (쪽지는 빈 값). 본문 맨 앞 '[제목] …' 에도 들어 있음
     partial: bool = False          # 본문 일부만 있음 (큰 메일 등)
+    preview: bool = False          # 알림 창에서 읽은 글만 있음 (쪽지를 열면 전체 원문으로 바뀜)
+    reopened: bool = False         # 감시를 켜기 전에 받은 쪽지를 다시 연 것 (저장된 미리보기를 채울 때만 씀, 새로 저장하지 않음)
+    replaces: str = ""             # 먼저 저장한 미리보기의 external_id (같은 쪽지를 연 것이 확실할 때)
 
     def to_dict(self) -> dict:
         return asdict(self)

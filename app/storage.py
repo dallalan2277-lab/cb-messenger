@@ -10,7 +10,7 @@ import sqlite3
 from pathlib import Path
 
 from .models import Analysis, Event, Message
-from .event_match import (best_matches, cancel_positions, classify, dates_in_text, has_any, moved_dates, title_key,
+from .event_match import (best_matches, cancel_positions, classify, dates_in_text, has_any, moved_dates, same_plan, title_key,
                           CHANGE_WORDS, CANCEL_WORDS, _compact, _text)
 from . import sticky_html
 
@@ -238,7 +238,9 @@ class Storage:
 
     # 예전 버전 DB 에 새 칸 추가 (데이터는 그대로)
     _NEW_COLUMNS = {
-        "messages": [("done", "INTEGER DEFAULT 0"), ("subject", "TEXT DEFAULT ''")],
+        "messages": [("done", "INTEGER DEFAULT 0"), ("subject", "TEXT DEFAULT ''"),
+                     ("preview", "INTEGER DEFAULT 0"),       # 1 = 알림 창에서 읽은 글만 있음 (아직 쪽지를 안 엶)
+                     ("reanalyze", "INTEGER DEFAULT 0")],    # 1 = 원문이 길어졌는데 AI 가 아직 다시 못 읽음
         "analyses": [("reason", "TEXT DEFAULT ''"), ("evidence", "TEXT DEFAULT ''"),
                      ("school_relevance", "TEXT DEFAULT '판단 보류'"), ("school_reason", "TEXT DEFAULT ''"),
                      ("school_evidence", "TEXT DEFAULT ''"), ("verified", "INTEGER DEFAULT 1"),
@@ -292,9 +294,9 @@ class Storage:
         """저장 후 id 반환. 이미 있는 메시지(external_id 중복)면 None."""
         try:
             cur = self.conn.execute(
-                "INSERT INTO messages(sender, room, body, received_at, source, external_id, subject) "
-                "VALUES (?,?,?,?,?,?,?)",
-                (m.sender, m.room, m.body, m.received_at, m.source, m.external_id, m.subject),
+                "INSERT INTO messages(sender, room, body, received_at, source, external_id, subject, preview) "
+                "VALUES (?,?,?,?,?,?,?,?)",
+                (m.sender, m.room, m.body, m.received_at, m.source, m.external_id, m.subject, int(bool(m.preview))),
             )
             self.conn.commit()
         except sqlite3.IntegrityError:
@@ -308,29 +310,64 @@ class Storage:
 
     @staticmethod
     def body_key(body: str) -> str:
-        """비교용 본문: [제목] 줄·공백·끝의 말줄임표를 없앰 (알림 창은 본문이 잘려서 '…' 로 끝남)"""
+        """비교용 본문: [제목] 줄·공백·목록 점(•)·표 칸막이(|)·끝의 말줄임표를 없앰 (알림 창은 본문이 잘려서 '…' 로 끝남)"""
         lines = [ln for ln in (body or "").splitlines() if not ln.startswith("[제목] ")]
-        return re.sub(r"\s+", "", "".join(lines)).rstrip("….·")
+        return re.sub(r"[\s•|]+", "", "".join(lines)).rstrip("….·")
 
-    def find_similar_message(self, source: str, sender: str, body: str, limit: int = 300) -> dict | None:
+    def find_similar_message(self, source: str, sender: str, body: str, limit: int = 300,
+                             replaces: str = "") -> dict | None:
         """같은 곳·같은 보낸 사람의 저장된 메시지 중 본문이 같거나 한쪽이 다른 쪽의 앞부분인 것 (최근 것부터).
-        예전 쪽지를 메신저에서 다시 열었을 때 새 쪽지로 또 분석하지 않으려고 씀."""
+        예전 쪽지를 메신저에서 다시 열었을 때 새 쪽지로 또 분석하지 않으려고 씀.
+        replaces: 수집기가 알려 준 미리보기의 external_id — 짧은 글이라도 그것을 바로 찾음."""
+        if replaces:
+            r = self.conn.execute(
+                "SELECT id, body, preview, received_at FROM messages WHERE source = ? AND sender = ? AND external_id = ?",
+                (source, sender, replaces)).fetchone()
+            if r:
+                return dict(r)
         key = self.body_key(body)
         if len(key) < self.SIMILAR_MIN_CHARS:
             return None
         rows = self.conn.execute(
-            "SELECT id, body FROM messages WHERE source = ? AND sender = ? ORDER BY id DESC LIMIT ?",
+            "SELECT id, body, preview, received_at FROM messages WHERE source = ? AND sender = ? ORDER BY id DESC LIMIT ?",
             (source, sender, limit)).fetchall()
         for r in rows:
             old = self.body_key(r["body"])
             if len(old) >= self.SIMILAR_MIN_CHARS and (old.startswith(key) or key.startswith(old)):
-                return {"id": r["id"], "body": r["body"]}
+                return dict(r)
         return None
 
-    def update_message_body(self, message_id: int, body: str) -> bool:
-        cur = self.conn.execute("UPDATE messages SET body = ? WHERE id = ?", (body, int(message_id)))
+    def preview_notes(self, days: int = 14) -> list[dict]:
+        """알림 창의 미리보기만 저장된 쪽지 (최근 것부터). key 는 비교용 본문"""
+        from datetime import datetime, timedelta
+        since = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+        rows = self.conn.execute(
+            "SELECT id, external_id, sender, body, received_at FROM messages "
+            "WHERE source = 'eztalk' AND preview = 1 AND received_at >= ? ORDER BY id DESC LIMIT 60", (since,)).fetchall()
+        return [{**dict(r), "key": self.body_key(r["body"])} for r in rows]
+
+    def update_message_body(self, message_id: int, body: str, reanalyze: bool = False, preview: bool = False,
+                            external_id: str = "") -> bool:
+        """더 온전한 원문으로 바꿈. reanalyze: AI 가 다시 읽어야 한다고 적어 둠, preview: 새 글도 알림 창에서 읽은 것,
+        external_id: 새 글의 이름표 (옛 이름표를 두면 미리보기와 글자가 같은 다음 쪽지가 '이미 있음'으로 버려짐)"""
+        if external_id:
+            self.conn.execute("UPDATE OR IGNORE messages SET external_id = ? WHERE id = ?", (external_id, int(message_id)))
+        cur = self.conn.execute("UPDATE messages SET body = ?, preview = ?, reanalyze = MAX(IFNULL(reanalyze, 0), ?) "
+                                "WHERE id = ?", (body, int(preview), int(reanalyze), int(message_id)))
         self.conn.commit()
         return cur.rowcount > 0
+
+    def clear_reanalyze(self, message_id: int, body: str) -> None:
+        """AI 가 이 원문을 읽었음 (그 사이 원문이 또 바뀌었으면 그대로 둠)"""
+        self.conn.execute("UPDATE messages SET reanalyze = 0 WHERE id = ? AND body = ?", (int(message_id), body))
+        self.conn.commit()
+
+    def messages_to_reanalyze(self, limit: int = 20) -> list[Message]:
+        """원문이 길어졌는데 AI 호출이 실패해 옛 요약이 남아 있는 것"""
+        rows = self.conn.execute(
+            "SELECT * FROM messages WHERE reanalyze = 1 AND id IN (SELECT message_id FROM analyses) ORDER BY id LIMIT ?",
+            (limit,)).fetchall()
+        return [self._row_to_msg(r) for r in rows]
 
     def unanalyzed_messages(self, limit: int = 50) -> list[Message]:
         rows = self.conn.execute(
@@ -354,8 +391,10 @@ class Storage:
         self.conn.commit()
         return cur.lastrowid
 
-    def delete_older_analyses(self, message_id: int, keep_id: int) -> int:
-        """다시 분석한 뒤 예전 분석 결과를 지움 (새 결과 keep_id 만 남김)"""
+    def delete_older_analyses(self, message_id: int, keep_id: int | None = None) -> int:
+        """다시 분석한 뒤 예전 분석 결과를 지움 (새 결과 keep_id 만 남김, 안 주면 가장 최근 것)"""
+        if keep_id is None:
+            keep_id = self.conn.execute("SELECT MAX(id) FROM analyses WHERE message_id = ?", (message_id,)).fetchone()[0]
         cur = self.conn.execute("DELETE FROM analyses WHERE message_id = ? AND id != ?", (message_id, keep_id))
         self.conn.commit()
         return cur.rowcount
@@ -412,6 +451,20 @@ class Storage:
             (title, date, start_time, end_time, location, note, status, origin, message_id, memo_id))
         self.conn.commit()
         return cur.lastrowid
+
+    def fill_suggested_event(self, message_id: int, new: dict) -> bool:
+        """이 쪽지에서 나온 '제안' 중 같은 일정의 빈 시각·장소만 채움 (확정·삭제한 일정은 그대로, 새로 만들지 않음)"""
+        for row in self.conn.execute(
+                "SELECT e.* FROM calendar_events e JOIN event_sources s ON s.event_id=e.id WHERE s.kind='message' "
+                "AND s.ref_id=? AND e.date=? AND e.status='suggested' ORDER BY e.id",
+                (int(message_id), new.get("date"))).fetchall():
+            fill = {k: new[k] for k in ("start_time", "end_time", "location") if not row[k] and new.get(k)}
+            if fill and same_plan(new, dict(row)):
+                self.conn.execute("UPDATE calendar_events SET " + ", ".join(k + "=?" for k in fill) +
+                                  ", updated_at=datetime('now','localtime') WHERE id=?", (*fill.values(), row["id"]))
+                self.conn.commit()
+                return True
+        return False
 
     def suggest_event(self, *, title: str, date: str, start_time: str = "", end_time: str = "",
                       location: str = "", note: str = "", status: str = "suggested",
@@ -995,7 +1048,7 @@ class Storage:
         r = self.conn.execute(
             "SELECT m.*, a.summary, a.importance, a.category, a.reason, a.evidence, a.action_items, a.deadline, "
             "a.school_relevance, a.school_reason, a.school_evidence, a.verified, a.details, "
-            "a.provider AS ai_provider, a.model AS ai_model "
+            "a.events AS ai_events, a.provider AS ai_provider, a.model AS ai_model "
             "FROM messages m LEFT JOIN analyses a ON a.message_id=m.id "
             "WHERE m.id=? ORDER BY a.id DESC LIMIT 1", (message_id,)).fetchone()
         return dict(r) if r else None
@@ -1204,7 +1257,7 @@ class Storage:
     def feed(self, *, source: str = "", only_open: bool = True, school_only: bool = False,
              limit: int = 100, since: str = "", order: str = "importance") -> list[dict]:
         """order: importance(처리 안 한 것 먼저·긴급→중요→참고·최신) | recent(받은 시각 최신순)"""
-        sql = ("SELECT m.id, m.sender, m.room, m.received_at, m.source, m.subject, m.done, "
+        sql = ("SELECT m.id, m.sender, m.room, m.received_at, m.source, m.subject, m.done, IFNULL(m.preview, 0) AS preview, "
                "a.importance, a.category, a.summary, a.action_items, a.deadline, a.school_relevance "
                "FROM messages m JOIN analyses a ON a.id = (SELECT MAX(id) FROM analyses WHERE message_id = m.id) WHERE 1=1 ")
         params: list = []
@@ -1244,7 +1297,7 @@ class Storage:
             limit = 50 if isinstance(limit, bool) else max(1, min(200, int(limit)))
         except (TypeError, ValueError, OverflowError):
             limit = 50
-        sql = ("SELECT m.id, m.sender, m.room, m.received_at, m.source, m.subject, m.done, m.body, "
+        sql = ("SELECT m.id, m.sender, m.room, m.received_at, m.source, m.subject, m.done, m.body, IFNULL(m.preview, 0) AS preview, "
                "a.importance, a.category, a.summary, a.action_items, a.deadline, a.school_relevance "
                "FROM messages m LEFT JOIN analyses a ON a.id = (SELECT MAX(id) FROM analyses WHERE message_id = m.id) "
                "WHERE 1=1 ")
@@ -1322,4 +1375,5 @@ class Storage:
         keys = r.keys()
         return Message(id=r["id"], sender=r["sender"], room=r["room"], body=r["body"],
                        received_at=r["received_at"], source=r["source"], external_id=r["external_id"],
-                       subject=(r["subject"] if "subject" in keys else "") or "")
+                       subject=(r["subject"] if "subject" in keys else "") or "",
+                       preview=bool(r["preview"]) if "preview" in keys else False)

@@ -33,10 +33,10 @@ def test_reopened_note_is_not_analyzed_again(tmp_path):
     assert _count(pipe) == 1
 
 
-def test_alarm_body_was_cut_then_full_body_fills_in_without_new_analysis(tmp_path):
+def test_alarm_body_was_cut_then_full_body_fills_in_and_is_analyzed_again(tmp_path):
     pipe = _pipe(tmp_path)
     assert pipe.handle(_note(BODY[:30] + "…", key="alarm")) is not None
-    assert pipe.handle(_note("[제목] 협의회 안내\n" + BODY, key="view")) is None
+    assert pipe.handle(_note("[제목] 협의회 안내\n" + BODY, key="view")) is not None
     assert _count(pipe) == 1
     stored = pipe.storage.conn.execute("SELECT body FROM messages").fetchone()[0]
     assert stored.endswith("확인해 주세요.")          # 더 긴 본문으로 보충됨

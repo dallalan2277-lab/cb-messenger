@@ -17,9 +17,11 @@ from typing import Callable, Iterable
 
 from ..models import Message
 from .base import Collector, OnMessage
-from .eztalk_parse import Batch, is_reopened_old, parse_alarm, parse_view, tidy_list
+from .eztalk_parse import EDIT, Batch, is_reopened_old, parse_alarm, parse_view, tidy_list, tree_texts
 
 log = logging.getLogger(__name__)
+
+VIEW_TRIES = 12     # 보기 창이 덜 채워졌을 때 다시 읽는 횟수 (0.5초 간격 → 6초쯤)
 
 
 def available() -> tuple[bool, str]:
@@ -41,6 +43,8 @@ def event_to_message(ev: dict) -> Message:
         sender=ev["sender"], body=body, room=ev.get("kind", "") or "쪽지",
         received_at=datetime.fromtimestamp(ev["ts"]).isoformat(timespec="seconds"),
         source="eztalk", external_id=ev["key"],
+        preview=ev.get("source") == "alarm", replaces=ev.get("replaces", ""),
+        reopened=bool(ev.get("reopened")),
     )
 
 
@@ -60,6 +64,7 @@ class EztalkCollector(Collector):
         self.on_unreadable = on_unreadable
         self.unknown_log = unknown_log
         self._unknown: set[str] = set()
+        self._bulk_failed = False
         self.stats = {"polls": 0, "events": 0, "last_error": "", "messenger_seen_ts": 0.0, "classes": set(),
                       "old_skipped": 0}
         self._api()
@@ -128,29 +133,56 @@ class EztalkCollector(Collector):
             except OSError:
                 pass
 
-    def read_texts(self, hwnd, limit=300) -> list[str]:
-        """창 안의 글자를 문서 순서(깊이 우선)로. 본문이 담기는 Text/Custom/Edit 부품만"""
+    def read_tree(self, hwnd) -> tuple:
+        """창 구조 전체를 (종류 번호, 이름, [아래 부품들]) 로. 한꺼번에 받아 오고(긴 쪽지도 1초 안), 안 되면 하나씩 읽음"""
+        try:
+            return self._bulk_tree(hwnd)
+        except Exception as e:
+            if not self._bulk_failed:
+                self._bulk_failed = True
+                log.info("창을 한꺼번에 읽지 못해 하나씩 읽습니다: %s", type(e).__name__)
+            return self._slow_tree(hwnd)
+
+    @staticmethod
+    def _bulk_tree(hwnd) -> tuple:
         import uiautomation as auto
-        out, count = [], 0
-        stack = [auto.ControlFromHandle(hwnd)]
-        while stack and count < limit:
-            ctl = stack.pop()
-            count += 1
+        client = auto.uiautomation._AutomationClient.instance().IUIAutomation
+        req = client.CreateCacheRequest()
+        for prop in (30003, 30005, 30045):      # ControlType, Name, Value
+            req.AddProperty(prop)
+        req.TreeScope = 7                       # 자신 + 아래 전부
+        req.TreeFilter = client.RawViewCondition
+
+        def conv(el):
+            kind, name = el.CachedControlType, el.CachedName or ""
+            if kind == EDIT and not name:
+                name = str(el.GetCachedPropertyValue(30045) or "")
+            kids = el.GetCachedChildren()
+            return kind, name, [conv(kids.GetElement(i)) for i in range(kids.Length)] if kids else []
+
+        return conv(client.ElementFromHandleBuildCache(hwnd, req))
+
+    @staticmethod
+    def _slow_tree(hwnd, limit=3000) -> tuple:
+        import uiautomation as auto
+        left = [limit]
+
+        def conv(ctl):
+            left[0] -= 1
+            kind, name, kids = 0, "", []
             try:
+                kind, name = ctl.ControlType, ctl.Name or ""
+                if kind == EDIT and not name:
+                    try:
+                        name = ctl.GetValuePattern().Value or ""
+                    except Exception:
+                        pass
                 kids = ctl.GetChildren()
-                if ctl.ControlTypeName in ("TextControl", "CustomControl", "EditControl"):
-                    name = ctl.Name or ""
-                    if ctl.ControlTypeName == "EditControl" and not name:
-                        try:
-                            name = ctl.GetValuePattern().Value or ""
-                        except Exception:
-                            pass
-                    if name:
-                        out.append(name)
             except Exception:
-                continue
-            stack.extend(reversed(kids))
-        return out
+                pass
+            return kind, name, [conv(k) for k in kids if left[0] > 0]
+
+        return conv(auto.ControlFromHandle(hwnd))
 
     # ---------- 한 번 살펴보기 ----------
     def _poll(self) -> list[dict]:
@@ -166,13 +198,14 @@ class EztalkCollector(Collector):
                     continue
                 if time.time() - old[1] < 2:
                     continue
-                texts = self.read_texts(hwnd, 300)
+                tree = self.read_tree(hwnd)
+                texts = tree_texts(tree)
                 key = tuple(tidy_list(texts))
                 self.vsig[hwnd] = (key if key else old[0], time.time())
                 if not key or key == old[0] or not old[0]:
                     continue
-                ev = parse_view(texts)
-                if not ev["secure"] and (not ev["ok"] or not ev["time"]) and self.vfail.get(hwnd, 0) < 5:
+                ev = parse_view(texts, tree)
+                if not ev["secure"] and (not ev["ok"] or not ev["time"]) and self.vfail.get(hwnd, 0) < VIEW_TRIES:
                     self.vfail[hwnd] = self.vfail.get(hwnd, 0) + 1   # 내용이 덜 채워졌을 수 있어 다시 읽음
                     self.vsig[hwnd] = (old[0], 0)
                     continue
@@ -183,7 +216,8 @@ class EztalkCollector(Collector):
                 continue
             if hwnd not in self.seen:
                 time.sleep(0.4)   # 내용이 채워질 시간
-            texts = self.read_texts(hwnd, 80 if is_alarm else 300)
+            tree = self.read_tree(hwnd)
+            texts = tree_texts(tree, 80 if is_alarm else None)
             if is_alarm:
                 key = tuple(tidy_list(texts))
                 if not key or self.sig.get(hwnd) == key:
@@ -191,9 +225,9 @@ class EztalkCollector(Collector):
                 self.sig[hwnd] = key
                 ev = parse_alarm(texts)
             else:
-                ev = parse_view(texts)
-                if not ev["secure"] and (not ev["ok"] or not ev["time"]) and self.vfail.get(hwnd, 0) < 5:
-                    # 창이 막 열려 본문·보낸 시각이 아직 안 채워짐 → 다음 확인 때 다시 읽음 (최대 5번)
+                ev = parse_view(texts, tree)
+                if not ev["secure"] and (not ev["ok"] or not ev["time"]) and self.vfail.get(hwnd, 0) < VIEW_TRIES:
+                    # 창이 막 열려 본문·보낸 시각이 아직 안 채워짐 → 다음 확인 때 다시 읽음 (최대 VIEW_TRIES 번)
                     self.vfail[hwnd] = self.vfail.get(hwnd, 0) + 1
                     self.vsig[hwnd] = (("(덜 읽힘)",), 0)
                     continue
@@ -216,9 +250,10 @@ class EztalkCollector(Collector):
             for ev in self._poll():
                 self.stats["events"] += 1
                 if is_reopened_old(ev, self.started):
-                    self.stats["old_skipped"] += 1   # 감시 전에 받은 쪽지를 다시 열어 본 것 → 저장·분석 안 함
-                    log.info("감시를 켜기 전에 받은 쪽지를 다시 열어 봐서 건너뜀")
-                    continue
+                    self.stats["old_skipped"] += 1   # 감시 전에 받은 쪽지를 다시 열어 본 것 → 새로 저장·분석 안 함
+                    if not ev["ok"]:
+                        continue
+                    ev["reopened"] = True            # 미리보기만 저장된 쪽지면 Pipeline 이 전체 원문으로 채움
                 self.batch.add(ev)
         except Exception as e:  # 한 번 실패해도 계속 감시
             self.stats["last_error"] = repr(e)[:200]
@@ -243,7 +278,8 @@ class EztalkCollector(Collector):
         """진단용: 지금 떠 있는 메신저 알림/보기 창의 (창 종류, 읽은 글, 파싱 결과)"""
         out = []
         for hwnd, cls in self._messenger_windows().items():
-            texts = self.read_texts(hwnd, 300)
-            ev = parse_alarm(texts) if cls.startswith(self.alarm_cls) else parse_view(texts)
+            tree = self.read_tree(hwnd)
+            texts = tree_texts(tree)
+            ev = parse_alarm(texts) if cls.startswith(self.alarm_cls) else parse_view(texts, tree)
             out.append((cls, tidy_list(texts), ev))
         return out

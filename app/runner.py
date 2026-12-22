@@ -60,6 +60,10 @@ class Runner:
         self.status = {"messenger": "꺼짐", "messenger_error": "", "mail": "꺼짐", "mail_error": "",
                        "mail_last_check": "", "ai_queue": 0, "ai_last_error": "", "processed": 0,
                        "ai_model": settings.analyze_model, "ai_fallback_error": ""}
+        # [밀린 쪽지 가져오기]: 화면에서 누른 것만 (저절로 켜는 곳을 만들지 말 것)
+        self._fetch_ask, self._fetch_stop, self._fetch_lock = threading.Event(), threading.Event(), threading.Lock()
+        self._messenger_thread = None
+        self.status["fetch"] = {"on": False, "done": 0, "total": 0, "text": ""}
         self._warned: set[str] = set()
         self._refresh_fallback_status()
 
@@ -102,13 +106,17 @@ class Runner:
                 pass
         threading.Thread(target=self._worker, name="ai-worker", daemon=True).start()
         if self.watch_messenger:
-            threading.Thread(target=self._messenger_loop, name="messenger", daemon=True).start()
+            self._messenger_thread = threading.Thread(target=self._messenger_loop, name="messenger", daemon=True)
+            self._messenger_thread.start()
         if self.watch_mail:
             threading.Thread(target=self._mail_loop, name="mail", daemon=True).start()
         return self
 
     def stop(self):
         self.stop_flag.set()
+        t = self._messenger_thread      # 쪽지를 여는 중이면 그 쪽지를 닫을 때까지 기다림 (새 감시와 마우스가 겹치지 않게)
+        if self.status["fetch"]["on"] and t and t is not threading.current_thread():
+            t.join(20)
 
     def _messenger_loop(self):
         try:
@@ -124,10 +132,69 @@ class Runner:
                 self.status.update(messenger="꺼짐", messenger_error=str(e)[:200])
                 return
             self.status["messenger"] = "감시 중"
-            while not self.stop_flag.is_set():
-                for m in col.collect_once():
-                    self.q.put(m)
-                time.sleep(self.s.poll_interval_sec)
+            try:
+                while not self.stop_flag.is_set():
+                    for m in col.collect_once():
+                        self.q.put(m)
+                    if self._fetch_ask.is_set():       # 감시와 같은 스레드에서 → 열린 쪽지를 감시가 또 읽지 않음
+                        self._run_fetch(col)
+                    time.sleep(self.s.poll_interval_sec)
+            finally:
+                with self._fetch_lock:                 # 감시가 끝났으면 버튼이 켜진 채 남지 않게
+                    self.status["messenger"] = "꺼짐"
+                    self._fetch_done("")
+
+    def _fetch_done(self, text: str):
+        self._fetch_ask.clear()
+        self.status["fetch"] = {"on": False, "done": 0, "total": 0, "text": text}
+
+    def _run_fetch(self, col, screen=None):
+        """안 읽은 쪽지·미리보기만 있는 쪽지를 메신저에서 하나씩 열어 원문을 모음. 요약은 AI 스레드가 차례로"""
+        from .collectors.eztalk_collector import event_to_message
+        from .collectors.eztalk_fetch import Fetcher, Screen, match_preview
+        from .collectors.eztalk_parse import sent_time
+        store = self.pipe.storage
+        before, taken = store.preview_notes(), set()
+
+        def waiting():
+            return [p for p in before if p["id"] not in taken]
+
+        def on_note(ev):
+            when = sent_time(ev.get("time", ""))
+            if when:
+                ev["ts"] = when.timestamp()        # 늦게 열어도 받은 시각은 쪽지에 적힌 때로
+            just_seen = col.batch.opened(ev)       # 아직 저장 전이거나 방금 넘긴 알림 창 글
+            old = match_preview(waiting(), ev["sender"], when, store.body_key(ev["body"]))
+            if old:
+                taken.add(old["id"])
+                ev["replaces"], ev["sender"] = old["external_id"], old["sender"]
+            elif just_seen:
+                ev["replaces"] = just_seen
+            self.q.put(event_to_message(ev))
+
+        def between():
+            for m in col.collect_once():           # 그동안 뜬 알림 창
+                self.q.put(m)
+
+        def progress(rep, n):
+            self.status["fetch"] = {"on": True, "done": n, "total": rep.total, "text": ""}
+
+        text = ""
+        try:
+            rep = Fetcher(screen or Screen(col), on_note, progress, between,
+                          lambda: self._fetch_stop.is_set() or self.stop_flag.is_set()
+                          ).run(waiting)
+            text = rep.text()
+        except Exception as e:  # noqa: BLE001
+            log.warning("밀린 쪽지 가져오기 실패: %s", type(e).__name__)
+            text = "가져오지 못했어요. 메신저를 확인하고 다시 눌러 주세요."
+        finally:
+            with self._fetch_lock:
+                self._fetch_done(text)
+        try:
+            self.on_change()
+        except Exception:  # noqa: BLE001  (화면 갱신이 안 돼도 감시는 이어 감)
+            pass
 
     def _mail_loop(self):
         col, why = make_mail_collector(self.s, self.pipe.storage, on_error=self._mail_error)
@@ -187,6 +254,20 @@ class Runner:
                     pass
 
     # ---------- 화면에서 ----------
+    def fetch_unread(self) -> dict:
+        """[밀린 쪽지 가져오기] 를 눌렀을 때만"""
+        with self._fetch_lock:
+            if self.s.messenger_collector == "notification" or self.status["messenger"] != "감시 중":
+                return {"ok": False, "error": "쪽지 감시가 꺼져 있어 가져올 수 없어요. 설정에서 켜 주세요."}
+            if not self._fetch_ask.is_set():
+                self._fetch_stop.clear()
+                self.status["fetch"] = {"on": True, "done": 0, "total": 0, "text": ""}
+                self._fetch_ask.set()
+        return {"ok": True}
+
+    def fetch_stop(self) -> None:
+        self._fetch_stop.set()
+
     def check_mail_now(self) -> bool:
         if self.mail:
             self.mail.check_now()
