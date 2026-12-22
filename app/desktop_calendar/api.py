@@ -210,6 +210,7 @@ class CalendarAPI:
             out["details"] = []
         out["ai_model"] = f"{m.get('ai_provider') or ''}:{m.get('ai_model') or ''}".strip(":")
         out["done"] = bool(out["done"])
+        out["verified"] = None if out["verified"] is None else bool(out["verified"])   # DB 는 0/1, 화면은 false 를 봄 (분석 전이면 None)
         out["events"] = [_public(e) for e in self._storage.calendar_events("0000-01-01", "9999-12-31", include_dismissed=False)
                          if e.get("message_id") == int(message_id)]
         return out

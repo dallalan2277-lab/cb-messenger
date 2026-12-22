@@ -102,6 +102,8 @@ def toast_text(p: NotifyPrefs, m: Message, a: Analysis) -> tuple[str, str]:
     who = re.sub(r"\s*<[^>]+>", "", m.sender).strip() or m.sender
     title = f"[{tag}] {who}"
     body = (f"{m.subject} — " if m.subject else "") + (a.summary or "")
+    if a.deadline:
+        body += f" (마감 {a.deadline})"   # 요약에는 마감을 되풀이하지 않으므로 따로 붙임
     if a.action_items:
         body += f"\n할 일: {a.action_items[0]}"
     return title, body[:240]

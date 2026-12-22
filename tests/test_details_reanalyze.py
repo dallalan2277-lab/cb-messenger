@@ -182,3 +182,23 @@ def test_clean_details_accepts_24h_conversion_of_pm_time():
     src = "11월 18일(수) 오후 3시, 본관 2층 회의실"
     assert clean_details(["일시: 2026-11-18 15:00"], src, "2026-11-18") == ["일시: 2026-11-18 15:00"]
     assert clean_details(["일시: 11월 18일 16:00"], src) == []          # 원문에 없는 시각(4시)은 여전히 뺌
+
+
+def test_detail_heads_are_unified_only_when_meaning_is_the_same():
+    """뜻이 같은 머리말만 통일하고, 무엇의 기한인지 알려 주는 머리말·머리말 없는 줄은 그대로"""
+    src = "신청은 3일, 제출은 5일까지. 오후 3:30 도서관. 문의 213"
+    raw = ["기한: 5일", "신청 기한: 3일", "언제: 오후 3:30", "문의처 : 내선 213", "유의  사항: 늦지 않기", "오후 3:30 도서관", "기한:"]
+    assert clean_details(raw, src) == ["마감: 5일", "신청 기한: 3일", "일시: 오후 3:30", "문의: 내선 213",
+                                       "주의: 늦지 않기", "오후 3:30 도서관", "기한:"]
+
+
+def test_item_tells_screen_when_answer_was_not_verified(tmp_path):
+    """DB 의 0/1 이 그대로 나가면 화면(=== false)이 '원문을 확인하세요' 를 못 띄움. 분석 전이면 None"""
+    pipe = _pipe(tmp_path, _reply(evidence="원문에 없는 문장입니다"))
+    a = pipe.handle(message_from_text(BODY, sender="교무부장"))
+    api = CalendarAPI(pipe.storage, tmp_path / "prefs.json")
+    assert api.item(a.message_id)["verified"] is False
+    pipe.storage.conn.execute("UPDATE analyses SET verified = 1")
+    assert api.item(a.message_id)["verified"] is True
+    pipe.storage.conn.execute("DELETE FROM analyses")
+    assert api.item(a.message_id)["verified"] is None

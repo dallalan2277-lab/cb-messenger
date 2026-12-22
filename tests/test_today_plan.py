@@ -422,3 +422,10 @@ def test_live_view_rebuilds_overdue_warning_after_one_done(db):
 
 def test_headline_with_only_overflow_left():
     assert tp.headline_from_public([], [], 3, NOW).startswith("할 일 0건 · 그 밖에 3건")
+
+
+def test_far_deadline_is_told_in_title_because_summary_has_no_date(db):
+    """7일 넘게 남은 새 소식은 마감 순서에 안 넣지만, 언제까지인지는 제목에서 알 수 있어야 함"""
+    msg(db, deadline="2026-12-01", received="2026-11-12 08:30")
+    items, _, _ = tp.collect(db, NOW, last_plan_at="2026-11-12 08:00:00")
+    assert items[0].deadline == "" and items[0].title.endswith("(마감 12/1(화))")

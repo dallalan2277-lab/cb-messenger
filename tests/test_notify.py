@@ -62,3 +62,12 @@ def test_validate():
     assert validate("school", "22:00", "08:00") == ""
     assert validate("everything", "22:00", "08:00")
     assert validate("school", "25:00", "08:00") and validate("school", "08:00", "08:00")
+
+
+def test_toast_shows_deadline_because_summary_no_longer_repeats_it():
+    a = A()
+    a.deadline = "2026-11-14 16:00"
+    assert "(마감 2026-11-14 16:00)" in toast_text(NotifyPrefs(preview=True), MAIL, a)[1]
+    assert "2026-11-14" not in toast_text(NotifyPrefs(), MAIL, a)[1]        # 내용 숨김이면 마감도 숨김
+    a.deadline = ""
+    assert "마감" not in toast_text(NotifyPrefs(preview=True), MAIL, a)[1]

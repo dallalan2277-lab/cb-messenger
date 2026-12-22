@@ -156,6 +156,8 @@ def collect(storage, now: datetime, last_plan_at: str | None = None, prev_plan: 
             continue      # 마감 없는 새 소식 중 참고·광고는 할 일이 아님
         summary_lines = (m.get("summary") or "").strip().splitlines()
         title = (m.get("subject") or "").strip() or (summary_lines[0] if summary_lines else "")
+        if d and not in_window and not (m.get("subject") or "").strip():
+            title = f"{str(title)[:60]} (마감 {_md(d)})"      # 요약에는 마감이 없으므로, 먼 마감은 제목에 덧붙여 알림
         actions = m.get("action_items") or []
         items.append(PlanItem(kind="todo", ref_id=m["id"], title=str(title)[:80] or "(제목 없음)",
                               deadline=(m.get("deadline") or "") if in_window else "",
