@@ -26,11 +26,12 @@
 | 분석 모델 | `AI_ANALYZE` | 메시지마다 분류·요약 (호출 가장 많음) | 가볍고 빠른 모델 |
 | 브리핑 모델 | `AI_DIGEST` | 하루 정리 (하루 몇 번) | 좋은 모델 |
 | 대체 모델 | `AI_FALLBACK` | 위 모델이 한도 초과·로그인 만료로 실패하면 자동 전환 | 다른 회사 구독 (예: `claude_cli`) |
-| 사고 수준 | `AI_REASONING` | default / low / medium / high (GPT 계열만) | 요약은 `low` 로 충분 |
+| 노력치 | `AI_ANALYZE_EFFORT`, `AI_DIGEST_EFFORT`, `AI_FALLBACK_EFFORT` | 모델마다 default / low / medium / high (ChatGPT·Claude 구독, OpenAI 키) | 요약은 `low`~`medium` 로 충분 |
 | AI 생략 | `SKIP_AI_KEYWORDS`, `SKIP_AI_MIN_CHARS` | 급식표·인사 등은 AI 없이 '참고' 처리 | |
 
 형식은 `제공자` 또는 `제공자:모델` 입니다. 예: `AI_ANALYZE=chatgpt_plan:gpt-5.6-luna`, `AI_FALLBACK=claude_cli:haiku`
-- ChatGPT 구독 모델 이름은 `python main.py chatgpt-models` 또는 [모델 설정] → [목록 불러오기]로 확인
+- 설정 화면에서는 모델을 목록에서 고릅니다. ChatGPT 목록은 로그인한 계정에서 불러오고(`python main.py chatgpt-models` 와 같음), 목록에 없는 새 모델은 '직접 입력'에 적으면 저장할 때 답하는지 확인합니다.
+- 옛 설정 `AI_REASONING` 은 노력치를 아직 안 정한 GPT 계열 칸에만 이어서 쓰입니다.
 - 사용량 확인: 설정 화면 **[AI 연결]** 탭 아래 표 또는 `python main.py usage` (모델별 호출 수·입출력 토큰). 분석 결과마다 어떤 모델이 답했는지도 표시됩니다.
 
 ## 구조

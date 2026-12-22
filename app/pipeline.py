@@ -250,13 +250,18 @@ class Pipeline:
         self._suggest_events(m, a, known)
         return a
 
-    def retry_failed(self) -> int:
+    def retry_failed(self, stopped=lambda: False) -> int:
+        """분석하지 못한 쪽지를 다시 분석. stopped() 가 참이 되면 남은 것은 두고 멈춤 (설정을 바꿔 새 감시가 이어받을 때)"""
         n = 0
         for m in self.storage.unanalyzed_messages():
+            if stopped():
+                return n
             if self.analyze_saved(m):
                 self.storage.clear_reanalyze(m.id, m.body)
                 n += 1
         for m in self.storage.messages_to_reanalyze():
+            if stopped():
+                return n
             if self._reanalyze_full(m):
                 n += 1
         return n
@@ -264,7 +269,7 @@ class Pipeline:
 
 def build_pipeline(settings: Settings, storage: Storage | None = None,
                    notify_levels: tuple[str, ...] | None = None) -> Pipeline:
-    """설정의 모델 슬롯(분석·브리핑·대체·사고 수준)대로 파이프라인을 조립합니다."""
+    """설정의 모델 슬롯(분석·브리핑·대체·노력치)대로 파이프라인을 조립합니다."""
     storage = storage or Storage(settings.db_path)
 
     def on_usage(purpose, p):
@@ -272,12 +277,13 @@ def build_pipeline(settings: Settings, storage: Storage | None = None,
         storage.add_usage(purpose, p.name, p.model, u.get("input_tokens", 0), u.get("output_tokens", 0))
 
     analyze_p = create_provider(settings, settings.analyze_model)
-    same = parse_spec(settings.digest_model) == parse_spec(settings.analyze_model)
+    same = (parse_spec(settings.digest_model) == parse_spec(settings.analyze_model)
+            and settings.effort_for("digest") == settings.effort_for("analyze"))
     from .analyzer import school_profile_dict
     analyzer = Analyzer(
         analyze_p, role=settings.user_role, on_usage=on_usage, school_profile=school_profile_dict(settings),
         digest_provider=analyze_p if same else None,
-        digest_factory=None if same else (lambda: create_provider(settings, settings.digest_model)),
+        digest_factory=None if same else (lambda: create_provider(settings, settings.digest_model, slot="digest")),
     )
     from .extensions.archive import build_archiver
     archiver = build_archiver(settings, redact_fn=lambda t: redact(t, settings.redact_names))

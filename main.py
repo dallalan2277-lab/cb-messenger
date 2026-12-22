@@ -311,7 +311,7 @@ def cmd_models(args):
     print(f"  분석 모델 (메시지마다) : {_slot_text(s.analyze_model)}")
     print(f"  브리핑 모델 (하루 정리) : {_slot_text(s.digest_model)}")
     print(f"  대체 모델 (실패 시)     : {_slot_text(s.fallback_model)}")
-    print(f"  사고 수준               : {s.reasoning}")
+    print("  노력치 (분석/브리핑/대체): " + " / ".join(s.effort_for(x) for x in ("analyze", "digest", "fallback")))
     print(f"  AI 생략 규칙            : {s.skip_ai_min_chars}자 미만 / 키워드 {s.skip_ai_keywords or '없음'}")
 
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -20,6 +21,18 @@ import tempfile
 from pathlib import Path
 
 from .base import LLMProvider, LLMError, parse_json_loose
+
+log = logging.getLogger(__name__)
+
+# 설정 화면에서 고르는 Claude 모델 [(이름, 보일 이름)]. Claude Code 에는 목록을 묻는 명령이 없어 직접 적음.
+# 별명(opus 등)은 Claude Code 버전에 따라 옛 모델이 답할 수 있어 정확한 이름을 씀. 새 모델은 화면의 '직접 입력'으로도 됨.
+CLAUDE_MODELS = [
+    ("claude-opus-5-6", "Opus 5.6"),
+    ("claude-opus-5-5", "Opus 5.5"),
+    ("claude-sonnet-5-5", "Sonnet 5.5"),
+    ("claude-haiku-5-5", "Haiku 5.5"),
+    ("claude-fable-5-2", "Fable 5.2"),
+]
 
 
 def find_claude() -> str | None:
@@ -46,32 +59,42 @@ class ClaudeCLIProvider(LLMProvider):
         super().__init__(model or "(claude code 기본)")
         self._model_arg = model
         self.timeout = timeout_sec
+        self._no_effort = False
         self.exe = find_claude()
         if not self.exe:
             raise LLMError("Claude Code 가 설치돼 있지 않습니다 (README 'Claude 구독으로 쓰기' 참고).")
         self._workdir = tempfile.mkdtemp(prefix="cbmsg-claude-")  # 빈 폴더에서 실행 (다른 파일 접근 방지)
 
-    def complete(self, system: str, user: str, max_tokens: int = 1500) -> str:
-        cmd = [self.exe, "-p", "--output-format", "json", "--system-prompt", system,
-               "--max-turns", "1"]
+    def _run(self, args: list[str], text: str) -> str:
+        """claude 를 한 번 실행하고 표준 출력을 돌려줌 (모델·노력치는 여기서 붙임)"""
+        cmd = [self.exe, *args]
         if self._model_arg:
             cmd += ["--model", self._model_arg]
-        env = dict(os.environ)
-        # API 키가 환경에 있으면 Claude Code 가 구독 대신 API 키로 과금하므로 제거
-        env.pop("ANTHROPIC_API_KEY", None)
+        effort = self.reasoning if self.reasoning != "default" and not self._no_effort else ""
         try:
-            p = subprocess.run(cmd, input=user, capture_output=True, text=True, encoding="utf-8",
-                               timeout=self.timeout, cwd=self._workdir, env=env,
+            p = subprocess.run(cmd + (["--effort", effort] if effort else []),
+                               input=text, capture_output=True, text=True, encoding="utf-8",
+                               timeout=self.timeout, cwd=self._workdir,
+                               # API 키가 환경에 있으면 Claude Code 가 구독 대신 API 키로 과금하므로 제거
+                               env=_clean_env(),
                                # 창 없는 캘린더에서 부를 때 검은 창이 번쩍이지 않게
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except subprocess.TimeoutExpired as e:
             raise LLMError("Claude Code 응답 시간이 초과되었습니다.") from e
         if p.returncode != 0 and not p.stdout.strip():
+            if effort and "unknown option" in p.stderr and "--effort" in p.stderr:
+                self._no_effort = True        # 옛 Claude Code 는 노력치 선택이 없음 → 빼고 분석은 계속
+                log.warning("이 Claude Code 버전은 노력치를 지원하지 않아 기본값으로 분석합니다.")
+                return self._run(args, text)
             raise LLMError(f"Claude Code 실행 실패: {p.stderr.strip()[:300]} (로그인 상태를 확인하세요: claude)")
+        return p.stdout
+
+    def complete(self, system: str, user: str, max_tokens: int = 1500) -> str:
+        stdout = self._run(["-p", "--output-format", "json", "--system-prompt", system, "--max-turns", "1"], user)
         try:
-            out = json.loads(p.stdout)
+            out = json.loads(stdout)
         except json.JSONDecodeError:
-            return p.stdout  # 구버전 등 텍스트 출력
+            return stdout  # 구버전 등 텍스트 출력
         u = out.get("usage") or {}
         self.last_usage = {"input_tokens": int(u.get("input_tokens", 0) or 0)
                            + int(u.get("cache_read_input_tokens", 0) or 0)
@@ -86,15 +109,12 @@ class ClaudeCLIProvider(LLMProvider):
         msg = str(out.get("result", ""))
         if "not logged in" in msg.lower() or "/login" in msg:
             raise LLMError("Claude Code 에 로그인돼 있지 않습니다. 명령 프롬프트에서 claude 를 한 번 실행해 로그인하세요.")
+        if "issue with the selected model" in msg:
+            raise LLMError("이 이름의 Claude 모델을 쓸 수 없습니다. 설정의 '모델' 탭에서 모델을 다시 골라 주세요.")
         raise LLMError(f"Claude Code 오류: {msg[:300]}")
 
     def complete_json_image(self, system: str, user: str, image_bytes: bytes,
                             mime: str, schema: dict | None = None) -> dict:
-        cmd = [self.exe, "-p", "--input-format", "stream-json",
-               "--output-format", "stream-json", "--verbose", "--max-turns", "1",
-               "--system-prompt", system]
-        if self._model_arg:
-            cmd += ["--model", self._model_arg]
         payload = {
             "type": "user",
             "message": {
@@ -108,22 +128,12 @@ class ClaudeCLIProvider(LLMProvider):
                 ],
             },
         }
-        env = dict(os.environ)
-        env.pop("ANTHROPIC_API_KEY", None)
-        try:
-            p = subprocess.run(
-                cmd, input=json.dumps(payload, ensure_ascii=False) + "\n",
-                capture_output=True, text=True, encoding="utf-8",
-                timeout=self.timeout, cwd=self._workdir, env=env,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-        except subprocess.TimeoutExpired as e:
-            raise LLMError("Claude Code 응답 시간이 초과되었습니다.") from e
-        if p.returncode != 0 and not p.stdout.strip():
-            raise LLMError(f"Claude Code 실행 실패: {p.stderr.strip()[:300]} (로그인 상태를 확인하세요: claude)")
+        stdout = self._run(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                            "--max-turns", "1", "--system-prompt", system],
+                           json.dumps(payload, ensure_ascii=False) + "\n")
 
         result = None
-        for line in p.stdout.splitlines():
+        for line in stdout.splitlines():
             try:
                 event = json.loads(line)
             except (json.JSONDecodeError, TypeError):

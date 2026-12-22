@@ -46,6 +46,9 @@ def make_mail_collector(s: Settings, storage, on_error=None):
 
 
 class Runner:
+    # 설정을 저장하면 옛 감시가 하던 분석을 마치는 동안 새 감시가 켜짐 → 같은 쪽지를 둘이 함께 분석하지 않게
+    _ai_lock = threading.Lock()
+
     def __init__(self, settings: Settings, on_change: Callable[[], None] | None = None,
                  watch_messenger: bool = True, watch_mail: bool = True, pipeline=None):
         from .pipeline import build_pipeline
@@ -220,7 +223,7 @@ class Runner:
             time.sleep(3)
 
     def _worker(self):
-        last_retry = time.time()
+        last_retry = None      # 켜자마자(설정을 저장해 다시 켰을 때도) 밀린 것부터 한 번 분석
         while not self.stop_flag.is_set():
             try:
                 m = self.q.get(timeout=5)
@@ -230,7 +233,8 @@ class Runner:
             self._refresh_fallback_status()
             if m is not None:
                 try:
-                    a = self.pipe.handle(m)
+                    with self._ai_lock:
+                        a = self.pipe.handle(m)
                     self.status["processed"] += 1
                     if a is None and m.id:
                         row = self.pipe.storage.get_message(m.id) or {}
@@ -244,14 +248,17 @@ class Runner:
                 except Exception as e:  # noqa: BLE001
                     self.status["ai_last_error"] = str(e)[:200]
                     log.exception("처리 오류")
-            if time.time() - last_retry > 600:     # 10분마다 분석 못 한 것 다시 시도 (네트워크가 돌아왔을 때)
-                last_retry = time.time()
+            # 10분마다 분석 못 한 것 다시 시도 (네트워크가 돌아왔을 때). 옛 감시가 아직 분석 중이면 다음 바퀴에
+            if (last_retry is None or time.time() - last_retry > 600) and self._ai_lock.acquire(blocking=False):
                 try:
-                    if self.pipe.retry_failed():
+                    if self.pipe.retry_failed(self.stop_flag.is_set):
                         self.status["ai_last_error"] = ""
                         self.on_change()
                 except Exception:
-                    pass
+                    log.exception("밀린 쪽지 다시 분석 오류")
+                finally:
+                    self._ai_lock.release()
+                    last_retry = time.time()
 
     # ---------- 화면에서 ----------
     def fetch_unread(self) -> dict:

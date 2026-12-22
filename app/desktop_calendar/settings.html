@@ -142,11 +142,12 @@
   .model-row:first-of-type { padding-top: 6px; }
   .model-row h3 { margin: 0 0 3px; font-size: 14px; }
   .model-grid {
-    display: grid; grid-template-columns: minmax(150px, 0.8fr) minmax(190px, 1.2fr);
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(84px, 0.6fr);
     gap: 9px; margin-top: 10px;
   }
   .model-grid .field { margin-bottom: 0; }
   .warning { color: var(--sugg); font-size: 12px; min-height: 17px; margin-top: 7px; }
+  .warning.good { color: var(--ok); }
   .segments { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
   .segments input { position: absolute; opacity: 0; pointer-events: none; }
   .segments label {
@@ -338,7 +339,7 @@
 
       <section class="pane" id="pane-models" role="tabpanel" aria-labelledby="tab-models" hidden>
         <h2>모델</h2>
-        <p class="lead">구독(ChatGPT·Claude)은 플랜 사용 한도에서, API 키는 사용한 토큰만큼 결제됩니다.</p>
+        <p class="lead">구독(ChatGPT·Claude)은 플랜 사용 한도에서, API 키는 사용한 토큰만큼 결제됩니다. 노력치는 높을수록 더 오래 생각해 느려지고 한도를 더 씁니다. 쪽지 요약에는 '중간'이면 충분합니다.</p>
 
         <div class="model-row" data-model-row="analyze">
           <h3>분석 모델</h3>
@@ -350,8 +351,12 @@
             </div>
             <div class="field">
               <label for="analyzeModel">모델</label>
-              <input id="analyzeModel" data-model="analyze" list="analyzeModels" placeholder="자동/기본 모델" autocomplete="off">
-              <datalist id="analyzeModels"></datalist>
+              <select id="analyzeModel" data-model="analyze"></select>
+              <input id="analyzeCustom" aria-label="분석 모델 이름 직접 입력" placeholder="모델 이름을 정확히 적으세요" maxlength="80" autocomplete="off" spellcheck="false" hidden>
+            </div>
+            <div class="field">
+              <label for="analyzeEffort">노력치</label>
+              <select id="analyzeEffort"></select>
             </div>
           </div>
           <div class="warning" id="analyzeWarning"></div>
@@ -367,8 +372,12 @@
             </div>
             <div class="field">
               <label for="digestModel">모델</label>
-              <input id="digestModel" data-model="digest" list="digestModels" placeholder="자동/기본 모델" autocomplete="off">
-              <datalist id="digestModels"></datalist>
+              <select id="digestModel" data-model="digest"></select>
+              <input id="digestCustom" aria-label="브리핑 모델 이름 직접 입력" placeholder="모델 이름을 정확히 적으세요" maxlength="80" autocomplete="off" spellcheck="false" hidden>
+            </div>
+            <div class="field">
+              <label for="digestEffort">노력치</label>
+              <select id="digestEffort"></select>
             </div>
           </div>
           <div class="warning" id="digestWarning"></div>
@@ -384,18 +393,16 @@
             </div>
             <div class="field">
               <label for="fallbackModel">모델</label>
-              <input id="fallbackModel" data-model="fallback" list="fallbackModels" placeholder="자동/기본 모델" autocomplete="off">
-              <datalist id="fallbackModels"></datalist>
+              <select id="fallbackModel" data-model="fallback"></select>
+              <input id="fallbackCustom" aria-label="대체 모델 이름 직접 입력" placeholder="모델 이름을 정확히 적으세요" maxlength="80" autocomplete="off" spellcheck="false" hidden>
+            </div>
+            <div class="field">
+              <label for="fallbackEffort">노력치</label>
+              <select id="fallbackEffort"></select>
             </div>
           </div>
           <div class="warning" id="fallbackWarning"></div>
         </div>
-
-        <section class="section" aria-labelledby="reasoningTitle">
-          <h3 id="reasoningTitle">사고 수준</h3>
-          <div class="help">(GPT 계열에만 적용, 낮을수록 빠르고 토큰 절약)</div>
-          <div class="segments" id="reasoningLevels"></div>
-        </section>
 
         <section class="section" aria-labelledby="skipTitle">
           <h3 id="skipTitle">토큰 절약: AI 생략 규칙</h3>
@@ -696,6 +703,7 @@
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const MODEL_KEYS = ["analyze", "digest", "fallback"];
+const CUSTOM_MODEL = "__custom__";     // 모델 목록의 '직접 입력…'
 // 스티커 메모 색: [이름, 화면에 보일 이름, 메모 배경, 윗줄]. 색표는 calendar.html · sticky.html · sticky_windows.py 와 같음
 const STICKY_COLORS = [["yellow", "노랑", "#FFF2AB", "#FFE66E"], ["green", "초록", "#CBF1C4", "#A9E2A0"], ["pink", "분홍", "#FFCCE5", "#FFAFD6"],
   ["purple", "보라", "#E7CFFF", "#D6B4FC"], ["blue", "파랑", "#CDE9FF", "#A8D8FF"], ["gray", "회색", "#E0E0E0", "#CFCFCF"]];
@@ -716,6 +724,7 @@ let loadGeneration = 0;
 let settings = null;
 let savedSnapshot = "";
 const hintRequests = {};
+const modelChecks = {};                // 직접 적은 모델이 답하는지 확인한 결과 {칸: {spec, text, good}}
 let chatgptState = { loaded: false, logged_in: false, busy: false, email: "", error: "" };
 let claudeState = { loaded: false, installed: false, logged_in: false, email: "", plan: "", error: "" };
 let chatgptTimer = null;
@@ -744,24 +753,25 @@ function MockAPI() {
       { id: "claude", label: "Anthropic API 키" },
       { id: "fake", label: "테스트(가짜)" }
     ],
-    reasoning_levels: [
+    effort_levels: [
       { id: "default", label: "기본값" },
       { id: "low", label: "낮음" },
       { id: "medium", label: "중간" },
       { id: "high", label: "높음" }
     ],
+    effort_providers: ["chatgpt_plan", "claude_cli", "openai"],
     model_hints: {
       chatgpt_plan: [],
-      claude_cli: ["haiku", "sonnet", "opus"],
-      openai: ["gpt-5-mini", "gpt-5"],
-      claude: ["claude-haiku-5-5", "claude-sonnet-5-5"],
+      claude_cli: [{ id: "claude-opus-5-6", label: "Opus 5.6" }, { id: "claude-sonnet-5-5", label: "Sonnet 5.5" }, { id: "claude-haiku-5-5", label: "Haiku 5.5" }],
+      openai: [{ id: "gpt-5-mini", label: "gpt-5-mini" }],
+      claude: [{ id: "claude-haiku-5-5", label: "Haiku 5.5" }],
       fake: []
     },
     models: {
       analyze: "chatgpt_plan:gpt-5.6-sol",
       digest: "chatgpt_plan",
-      fallback: "claude_cli:opus",
-      reasoning: "default"
+      fallback: "claude_cli:claude-opus-5-6",
+      efforts: { analyze: "high", digest: "default", fallback: "default" }
     },
     skip: { keywords: "식단,급식", min_chars: 0 },
     archive: {
@@ -846,6 +856,10 @@ function MockAPI() {
       ],
       error: ""
     }),
+    check_model: async (spec) => {
+      await delay(900);
+      return String(spec).includes("9-9") ? { ok: false, error: "이 이름의 Claude 모델을 쓸 수 없습니다. 설정의 '모델' 탭에서 모델을 다시 골라 주세요." } : { ok: true, error: "" };
+    },
     claude_status: async () => ({
       installed: claudeInstalled,
       logged_in: claudeLoggedIn,
@@ -931,13 +945,13 @@ function splitModelSpec(value) {
 
 function joinModelSpec(key) {
   const provider = $(key + "Provider").value;
-  const model = $(key + "Model").value.trim();
+  const picked = $(key + "Model").value;
+  const model = (picked === CUSTOM_MODEL ? $(key + "Custom").value : picked).trim();
   if (!provider) return "";
   return model ? provider + ":" + model : provider;
 }
 
 function collectData() {
-  const reasoning = document.querySelector('input[name="reasoning"]:checked');
   const scope = document.querySelector('input[name="notifyScope"]:checked');
   const format = document.querySelector('input[name="archiveFormat"]:checked');
   return {
@@ -951,7 +965,7 @@ function collectData() {
       analyze: joinModelSpec("analyze"),
       digest: joinModelSpec("digest"),
       fallback: joinModelSpec("fallback"),
-      reasoning: reasoning ? reasoning.value : "default"
+      efforts: Object.fromEntries(MODEL_KEYS.map((key) => [key, $(key + "Effort").value || "default"]))
     },
     skip: {
       keywords: $("skipKeywords").value,
@@ -1082,14 +1096,31 @@ function populateSelect(select, providers, allowNone) {
   });
 }
 
-function setDatalist(key, values) {
-  const list = $(key + "Models");
-  list.replaceChildren();
-  Array.from(new Set((values || []).map((value) => String(value || "")).filter(Boolean))).forEach((value) => {
+// 모델 고르기 칸을 채움. 고른 값(selected)이 목록에 없으면 그 이름 그대로 한 줄 넣어 둠 → 화면만 열어도 설정이 바뀌는 일이 없게
+function fillModels(key, choices, selected) {
+  const select = $(key + "Model");
+  const rows = [["", "자동 (기본 모델)"], ...choices.map((row) => [String(row.id || ""), String(row.label || row.id || "")]).filter((row) => row[0])];
+  if (selected && selected !== CUSTOM_MODEL && !rows.some((row) => row[0] === selected)) rows.push([selected, selected]);
+  rows.push([CUSTOM_MODEL, "직접 입력…"]);
+  select.replaceChildren(...rows.map(([value, label]) => {
     const option = document.createElement("option");
     option.value = value;
-    list.appendChild(option);
-  });
+    option.textContent = label;
+    return option;
+  }));
+  select.value = selected;
+  syncModelRow(key);
+}
+
+function isCustomModel(key) {
+  return Boolean($(key + "Provider").value) && $(key + "Model").value === CUSTOM_MODEL;
+}
+
+function syncModelRow(key) {
+  const provider = $(key + "Provider").value;
+  $(key + "Model").disabled = !provider;
+  $(key + "Custom").hidden = !isCustomModel(key);
+  $(key + "Effort").disabled = !(settings && (settings.effort_providers || []).includes(provider));
 }
 
 async function refreshModelHints(key, provider) {
@@ -1097,36 +1128,29 @@ async function refreshModelHints(key, provider) {
   hintRequests[key] = requestId;
   const canApply = () => hintRequests[key] === requestId && $(key + "Provider").value === provider;
   const hints = settings && settings.model_hints && Array.isArray(settings.model_hints[provider])
-    ? settings.model_hints[provider].slice()
+    ? settings.model_hints[provider]
     : [];
-  if (canApply()) setDatalist(key, hints);
+  fillModels(key, hints, $(key + "Model").value);
   if (provider !== "chatgpt_plan") return;
   try {
     const result = await callApi("chatgpt_models", false);
     if (canApply() && result && !result.error && Array.isArray(result.options) && result.options.length) {
-      setDatalist(key, result.options.map((option) => option.slug));
+      fillModels(key, result.options.map((option) => ({ id: option.slug, label: option.display_name })), $(key + "Model").value);
     }
-  } catch (_error) {
-    if (canApply()) setDatalist(key, hints);
-  }
+  } catch (_error) { /* 목록을 못 받아도 지금 고른 모델은 그대로 있음 */ }
 }
 
-function renderReasoning(levels, selected) {
-  const host = $("reasoningLevels");
-  host.replaceChildren();
-  (Array.isArray(levels) ? levels : []).forEach((level, index) => {
-    const id = "reasoning-" + String(level.id || index);
-    const input = document.createElement("input");
-    input.type = "radio";
-    input.name = "reasoning";
-    input.id = id;
-    input.value = String(level.id || "");
-    input.checked = input.value === selected;
-    const label = document.createElement("label");
-    label.htmlFor = id;
-    label.textContent = String(level.label || level.id || "");
-    host.append(input, label);
-  });
+async function checkCustomModel(key, spec) {
+  const show = (text, good) => { modelChecks[key] = { spec, text, good }; updateModelWarnings(); };
+  if (modelChecks[key] && modelChecks[key].spec === spec && modelChecks[key].good) return;
+  show("이 모델이 답하는지 확인하는 중…", false);
+  try {
+    const result = await callApi("check_model", spec);
+    if (result && result.ok) show("확인했습니다. 이 모델이 답합니다.", true);
+    else show((result && result.error) || "이 모델이 답하지 않습니다.", false);
+  } catch (error) {
+    show(errorMessage(error, "모델을 확인하지 못했습니다."), false);
+  }
 }
 
 function renderNotifyScopes(scopes, selected) {
@@ -1162,10 +1186,12 @@ function populateForm(data) {
   MODEL_KEYS.forEach((key) => {
     const parsed = splitModelSpec(models[key]);
     $(key + "Provider").value = parsed.provider;
-    $(key + "Model").value = parsed.model;
+    $(key + "Custom").value = "";
+    fillModels(key, [], parsed.model);
+    populateSelect($(key + "Effort"), data.effort_levels, false);
+    $(key + "Effort").value = String((models.efforts || {})[key] || "default");
     void refreshModelHints(key, parsed.provider);
   });
-  renderReasoning(data.reasoning_levels, String(models.reasoning || "default"));
   setValue("skipKeywords", skip.keywords);
   setValue("skipMinChars", skip.min_chars);
 
@@ -1418,13 +1444,15 @@ async function manualClaudeRefresh() {
 function updateModelWarnings() {
   MODEL_KEYS.forEach((key) => {
     const provider = $(key + "Provider").value;
-    let message = "";
+    const check = modelChecks[key] && modelChecks[key].spec === joinModelSpec(key) ? modelChecks[key] : null;
+    let message = check ? check.text : "";
     if (provider === "claude_cli" && claudeState.loaded && (!claudeState.installed || !claudeState.logged_in)) {
       message = "Claude 가 준비되지 않았습니다. 'AI 연결' 탭에서 로그인하세요.";
     } else if (provider === "chatgpt_plan" && chatgptState.loaded && !chatgptState.logged_in) {
       message = "ChatGPT 로그인이 필요합니다. 'AI 연결' 탭에서 로그인하세요.";
     }
     $(key + "Warning").textContent = message;
+    $(key + "Warning").classList.toggle("good", Boolean(check && check.good && message === check.text));
   });
 }
 
@@ -1537,6 +1565,13 @@ async function sendTestNotification() {
 async function saveSettings() {
   const button = $("saveButton");
   setError("footerError", "");
+  const blank = MODEL_KEYS.find((key) => isCustomModel(key) && !$(key + "Custom").value.trim());
+  if (blank) {
+    setError("footerError", "직접 입력할 모델 이름을 적거나 목록에서 골라 주세요.");
+    switchTab("models", false);
+    $(blank + "Custom").focus();
+    return;
+  }
   button.disabled = true;
   try {
     const data = collectData();
@@ -1548,6 +1583,7 @@ async function saveSettings() {
     }
     savedSnapshot = sentSnapshot;
     updateDirtyState();
+    MODEL_KEYS.filter(isCustomModel).forEach((key) => { void checkCustomModel(key, data.models[key]); });
     if (result.restart_error) {
       // 저장은 됐지만 새 설정으로 감시를 켜지 못함 → 쪽지·메일 수집이 멈춰 있으므로 이유를 보여 줌
       setError("footerError", "저장은 했지만 쪽지·메일 감시를 다시 시작하지 못했습니다: " + result.restart_error
@@ -1646,11 +1682,18 @@ function bindUI() {
 
   MODEL_KEYS.forEach((key) => {
     $(key + "Provider").addEventListener("change", () => {
-      $(key + "Model").value = "";
+      $(key + "Custom").value = "";
+      fillModels(key, [], "");
       void refreshModelHints(key, $(key + "Provider").value);
       updateModelWarnings();
       updateDirtyState();
     });
+    $(key + "Model").addEventListener("change", () => {
+      syncModelRow(key);
+      if (!$(key + "Custom").hidden) $(key + "Custom").focus();
+      updateModelWarnings();
+    });
+    $(key + "Custom").addEventListener("input", updateModelWarnings);
   });
 
   $("chatgptLogin").addEventListener("click", () => { void loginChatGPT(); });

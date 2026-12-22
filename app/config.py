@@ -62,7 +62,11 @@ class Settings:
     analyze_model: str = field(default_factory=lambda: _env("AI_ANALYZE") or _env("AI_PROVIDER", "chatgpt_plan"))
     digest_model: str = field(default_factory=lambda: _env("AI_DIGEST") or _env("AI_ANALYZE") or _env("AI_PROVIDER", "chatgpt_plan"))
     fallback_model: str = _f("AI_FALLBACK", "")                # 비우면 대체 없음
-    reasoning: str = _f("AI_REASONING", "default")             # default|low|medium|high (GPT 계열에만 적용)
+    # 노력치(사고 수준): default|low|medium|high. 슬롯마다 따로 두고, 안 정했으면 effort_for() 가 옛 AI_REASONING 을 따름
+    analyze_effort: str = _f("AI_ANALYZE_EFFORT", "")
+    digest_effort: str = _f("AI_DIGEST_EFFORT", "")
+    fallback_effort: str = _f("AI_FALLBACK_EFFORT", "")
+    reasoning: str = _f("AI_REASONING", "default")             # 옛 공통 값 (GPT 계열에만 적용되던 것)
 
     # ---- 토큰 절약: AI 를 부르지 않고 '참고'로 처리 ----
     skip_ai_keywords: list[str] = field(default_factory=lambda: _list(_env("SKIP_AI_KEYWORDS", "")))
@@ -155,6 +159,15 @@ class Settings:
     # ---- 업데이트 ----
     update_repo: str = _f("UPDATE_REPO", "dallalan2277-lab/cb-messenger")
     update_check: bool = field(default_factory=lambda: _bool("UPDATE_CHECK", True))
+
+    def effort_for(self, slot: str) -> str:
+        """슬롯(analyze|digest|fallback)의 노력치. 아직 안 정했으면 옛 AI_REASONING 을 따르되,
+        그 값이 적용되지 않던 Claude 구독은 기본값 → 업데이트만으로 갑자기 느려지지 않게."""
+        v = str(getattr(self, f"{slot}_effort") or "").strip().lower()
+        if v not in REASONING_LEVELS:
+            provider = str(getattr(self, f"{slot}_model") or "").split(":", 1)[0].strip().lower()
+            v = "default" if provider in ("claude_cli", "claude_code") else self.reasoning.strip().lower()
+        return v if v in REASONING_LEVELS else "default"
 
 
 def get_settings(reload: bool = False) -> Settings:

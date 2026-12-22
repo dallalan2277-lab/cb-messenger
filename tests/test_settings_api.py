@@ -33,7 +33,8 @@ def _api(tmp_path, **kw):
 
 def _data(**over):
     d = {
-        "models": {"analyze": "chatgpt_plan:gpt-5.6-sol", "digest": "", "fallback": "claude_cli:opus", "reasoning": "low"},
+        "models": {"analyze": "chatgpt_plan:gpt-5.6-sol", "digest": "", "fallback": "claude_cli:opus",
+                   "efforts": {"analyze": "low", "digest": "high", "fallback": "medium"}},
         "skip": {"keywords": " 식단 , ,급식", "min_chars": "5"},
         "archive": {"local_on": True, "local_dir": "C:\\기록", "gdrive_on": False, "gdrive_dir": "",
                     "gdrive_redact": True, "format": "md", "summary_on": False},
@@ -75,7 +76,8 @@ def test_save_writes_same_keys_as_old_dialog(tmp_path, env):
                  "hotkey": ""} and calls == [1]
     assert env["AI_ANALYZE"] == "chatgpt_plan:gpt-5.6-sol"
     assert env["AI_DIGEST"] == "chatgpt_plan:gpt-5.6-sol"        # 비우면 분석 모델과 같게
-    assert env["AI_FALLBACK"] == "claude_cli:opus" and env["AI_REASONING"] == "low"
+    assert env["AI_FALLBACK"] == "claude_cli:opus"
+    assert (env["AI_ANALYZE_EFFORT"], env["AI_DIGEST_EFFORT"], env["AI_FALLBACK_EFFORT"]) == ("low", "high", "medium")
     assert env["SKIP_AI_KEYWORDS"] == "식단,급식" and env["SKIP_AI_MIN_CHARS"] == "5"
     assert env["ARCHIVE_LOCAL"] == "true" and env["ARCHIVE_FORMAT"] == "md" and env["ARCHIVE_SUMMARY"] == "false"
     assert not [k for k in env if k.startswith("MEMO_")]         # 옛 메모 설정은 더 쓰지 않음
@@ -392,7 +394,7 @@ def test_pick_folder_and_close_without_window(tmp_path, env):
 def test_only_public_methods_are_exposed(tmp_path, env):
     """pywebview 는 _ 로 시작하지 않는 것을 화면에 노출함 → 화면 계약에 있는 것만 공개돼 있어야 함"""
     public = {n for n in dir(_api(tmp_path)) if not n.startswith("_")}
-    assert public == {"load", "save", "chatgpt_status", "chatgpt_login", "chatgpt_logout", "chatgpt_models",
+    assert public == {"load", "save", "chatgpt_status", "chatgpt_login", "chatgpt_logout", "chatgpt_models", "check_model",
                       "claude_status", "claude_login", "claude_install", "usage", "mail_connect", "mail_disconnect",
                       "notify_test", "pick_folder", "open_test_screen", "close"}
 
@@ -489,3 +491,49 @@ def test_save_passes_on_hotkey_problem_from_calendar(tmp_path, env):
     assert r["hotkey"] == "ctrl+shift+c"                              # 실제로 살아 있는 조합 (화면이 고른 칸을 되돌림)
     r = _api(tmp_path).save(_data())                                  # 캘린더 없이 연 설정 창
     assert r["hotkey_error"] == "" and r["hotkey"] == ""
+
+
+# ---------- 모델 고르기 · 노력치 ----------
+def test_load_offers_named_models_and_effort_per_slot(tmp_path, env, monkeypatch):
+    for k in ("AI_ANALYZE_EFFORT", "AI_DIGEST_EFFORT", "AI_FALLBACK_EFFORT"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("AI_ANALYZE", "chatgpt_plan:gpt-a")
+    monkeypatch.setenv("AI_DIGEST", "claude_cli")
+    monkeypatch.setenv("AI_FALLBACK", "claude_cli:claude-opus-5-6")
+    monkeypatch.setenv("AI_REASONING", "high")
+    r = _api(tmp_path).load()
+    # 옛 공통 값은 GPT 칸에만 이어지고, 적용되지 않던 Claude 는 기본값
+    assert r["models"]["efforts"] == {"analyze": "high", "digest": "default", "fallback": "default"}
+    assert {"id": "claude-opus-5-6", "label": "Opus 5.6"} in r["model_hints"]["claude_cli"]
+    assert "claude_cli" in r["effort_providers"] and "claude" not in r["effort_providers"]
+    monkeypatch.setenv("AI_FALLBACK_EFFORT", "medium")
+    assert _api(tmp_path).load()["models"]["efforts"]["fallback"] == "medium"
+
+
+def test_save_ignores_unknown_or_missing_effort(tmp_path, env):
+    assert _api(tmp_path).save(_data(models={"efforts": {"analyze": "ultra\nX=1", "digest": None}}))["ok"]
+    assert not [k for k in env if k.endswith("_EFFORT")]
+    assert _api(tmp_path).save(_data(models={"efforts": "high"}))["ok"]
+    assert not [k for k in env if k.endswith("_EFFORT")]
+
+
+def test_check_model_asks_once_without_fallback(tmp_path, env, monkeypatch):
+    import app.llm.factory as factory
+    seen = []
+
+    class P:
+        reasoning, timeout = "high", 180
+
+        def complete(self, system, user, max_tokens=0):
+            seen.append((self.reasoning, self.timeout, user))
+            if len(seen) > 1:
+                raise LLMError("이 이름의 Claude 모델을 쓸 수 없습니다.")
+            return "확인"
+
+    monkeypatch.setattr(factory, "create_provider",
+                        lambda s, spec, with_fallback=True: seen.clear() if with_fallback else P())
+    api = _api(tmp_path)
+    assert api.check_model("claude_cli:claude-opus-9") == {"ok": True, "error": ""}
+    assert seen[0][:2] == ("default", 60)
+    assert "쓸 수 없습니다" in api.check_model("claude_cli:claude-opus-9")["error"]
+    assert "모델 이름" in api.check_model("claude_cli:a b")["error"] and len(seen) == 2

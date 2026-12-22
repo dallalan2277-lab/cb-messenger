@@ -26,6 +26,9 @@ PROVIDER_LABELS = {
 }
 
 
+EFFORT_PROVIDERS = ("chatgpt_plan", "claude_cli", "openai")     # 노력치를 실제로 보내는 제공자
+
+
 def parse_spec(spec: str) -> tuple[str, str]:
     """'chatgpt_plan:gpt-5.6-luna' → ('chatgpt_plan', 'gpt-5.6-luna')."""
     spec = (spec or "").strip()
@@ -115,14 +118,16 @@ class FallbackProvider(LLMProvider):
         return out
 
 
-def create_provider(settings: Settings, spec: str | None = None, *, with_fallback: bool = True) -> LLMProvider:
-    """spec 예: 'chatgpt_plan:gpt-5.6-luna'. 비우면 분석 모델 슬롯 사용."""
+def create_provider(settings: Settings, spec: str | None = None, *, with_fallback: bool = True,
+                    slot: str = "analyze") -> LLMProvider:
+    """spec 예: 'chatgpt_plan:gpt-5.6-luna'. 비우면 분석 모델 슬롯 사용.
+    slot: 노력치를 어느 칸(analyze|digest)에서 가져올지."""
     name, model = parse_spec(spec or settings.analyze_model)
     fb, fb_error, build_fb = None, "", None
     if with_fallback and settings.fallback_model and parse_spec(settings.fallback_model) != (name, model):
         def build_fb() -> LLMProvider:
             p = _build(settings, *parse_spec(settings.fallback_model))
-            p.reasoning = settings.reasoning
+            p.reasoning = settings.effort_for("fallback")
             return p
         try:
             fb = build_fb()
@@ -136,7 +141,7 @@ def create_provider(settings: Settings, spec: str | None = None, *, with_fallbac
             raise
         log.warning("주 모델을 준비하지 못해 대체 모델만 사용합니다: %s", e)  # 예: ChatGPT 로그인 만료
         return fb
-    primary.reasoning = settings.reasoning
+    primary.reasoning = settings.effort_for(slot)
     if build_fb is None:
         return primary
     return FallbackProvider(primary, fb, build_fallback=build_fb, fallback_error=fb_error)
