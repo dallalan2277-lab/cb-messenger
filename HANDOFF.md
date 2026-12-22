@@ -6,6 +6,11 @@
 
 ## ▶ 다음에 이어서 할 일 (2026-12-22 GALAXY001)
 
+- **드라이브 쪽지 파일의 날짜가 "[계좌번호]"로 가려지던 문제 (2026-12-22 집 PC, 작업 폴더 `~\projects\cb-messenger-redact`, 브랜치 `fix/redact-dates` = `feature/model-picker` `36f2fc2` 위) — 커밋·푸시함(사용자 "커밋 푸시"), 설치 안 함, 드라이브 파일은 아직 옛것** — 자세한 것은 지난기록 `2-32`.
+  - **남은 일은 학교 PC(GALAXY001)에서만 할 수 있음**(쪽지 원본 DB 가 그 PC 에만 있음. 집 PC DB 는 시험 쪽지 5건): ① GALAXY001 에서 이 브랜치 받기 ② 캘린더를 트레이 '끝내기'로 끔 ③ 소스 폴더에서 `CBM_HOME` 을 `%LOCALAPPDATA%\cb-messenger-ai` 로 두고 `python main.py archive-rebuild`(비교만) → 쪽지 수·가려진 머리줄 0건·날짜 대조·남은 `[계좌번호]` 모양을 확인 ④ `--apply` ⑤ 캘린더 다시 켜기.
+  - 고치기 전 기준(12-22 19:09 드라이브 파일): 11월 275건(머리줄 모두 가려짐), 12월 345건(304건 가려짐), 원문·요약 같음.
+  - 드라이브 폴더는 `내 드라이브\personal-ai-bridge\cb-messenger`. 집 PC 의 personal-ai-bridge 가 지우던 문제는 12-22 에 집 PC 에서 고침(그 저장소 커밋 전).
+
 - **설정에서 모델 고르기 + 모델마다 노력치 (작업 폴더 `Downloads\cb-messenger\cb-messenger-models`, 브랜치 `feature/model-picker` = `feature/full-text` `e179a41` 위, 버전 글자는 `0.13.0-beta.4`) — 만들고 **이 PC 에 시험판 beta.4 로 설치함**. 커밋·푸시함(12-22, 사용자 "커밋 푸시 설치"), main 합치기·배포는 안 함** — 자세한 것은 지난기록 `2-31`.
   - 설치 직후 실제 설정 창에서 노력치가 저장됨(분석·브리핑 높음, 대체 Opus 5.6 중간). 다음: 새 쪽지가 '중간'으로 분석되는지, 써 보고 괜찮으면 PR·정식판(사용자 결정).
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import re
 import threading
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -81,7 +82,21 @@ class Archiver:
     def _sep(self) -> str:
         return "\n---\n\n" if self.ext == "md" else "\n" + "-" * 40 + "\n\n"
 
-    def _raw_entry(self, m: Message, body: str) -> str:
+    def for_drive(self, m: Message, a: Analysis | None = None) -> tuple[Message, Analysis | None]:
+        """드라이브에 쓸 사본. 새 쪽지 저장과 archive_rebuild(원본에서 다시 만들기)가 모두 이것만 쓴다.
+        글자 칸만 가리고, 프로그램이 적은 받은 시각·일정 날짜는 가림 함수에 넣지 않는다."""
+        if not self.gdrive_redact:
+            return m, a
+        hide = self.redact_fn
+        m = replace(m, sender=hide(m.sender), body=hide(m.body))
+        if a is not None:
+            a = replace(a, summary=hide(a.summary), deadline=hide(a.deadline),
+                        action_items=[hide(x) for x in a.action_items],
+                        events=[replace(e, title=hide(e.title)) for e in a.events])
+        return m, a
+
+    def _raw_entry(self, m: Message) -> str:
+        body = m.body
         when = m.received_at.replace("T", " ")
         if self.ext == "md":
             body = re.sub(r"(?m)^(#+)", r"\\\1", body)   # 본문 속 '#' 줄이 제목처럼 보이지 않게
@@ -90,13 +105,14 @@ class Archiver:
             head = f"[{when}] 보낸이: {m.sender}" + (f" ({m.room})" if m.room else "")
         return f"{head}\n\n{body}\n{self._sep()}"
 
-    def _summary_line(self, m: Message, a: Analysis, sender: str) -> str:
+    def _summary_line(self, m: Message, a: Analysis) -> str:
         when = m.received_at.replace("T", " ")[:16]
-        parts = [f"[{when}] [{a.importance}/{a.category}] {sender}: {a.summary}"]
+        one = lambda s: " ".join(s.split())  # noqa: E731  (한 칸은 한 줄로: 줄이 나뉘면 다른 항목처럼 보임)
+        parts = [f"[{when}] [{a.importance}/{a.category}] {m.sender}: {one(a.summary)}"]
         if a.deadline:
-            parts.append(f"   마감: {a.deadline}")
-        parts += [f"   할 일: {x}" for x in a.action_items]
-        parts += [f"   일정: {e.date} {e.start_time} {e.title}".rstrip() for e in a.events]
+            parts.append(f"   마감: {one(a.deadline)}")
+        parts += [f"   할 일: {one(x)}" for x in a.action_items]
+        parts += [f"   일정: {e.date} {e.start_time} {one(e.title)}".rstrip() for e in a.events]
         line = "\n".join(parts) + "\n"
         return ("- " + line) if self.ext == "md" else line
 
@@ -136,17 +152,14 @@ class Archiver:
         if not self.enabled:
             return
         when = _dt(m.received_at)
-        drive_body = self.redact_fn(m.body) if self.gdrive_redact else m.body
-        drive_sender = self.redact_fn(m.sender) if self.gdrive_redact else m.sender
-        drive_msg = Message(sender=drive_sender, body=drive_body, room=m.room, received_at=m.received_at)
-        self._write("쪽지원문", self._raw_entry(m, m.body), self._raw_entry(drive_msg, drive_body), when)
+        drive_m, _ = self.for_drive(m)
+        self._write("쪽지원문", self._raw_entry(m), self._raw_entry(drive_m), when)
 
     def save_analysis(self, m: Message, a: Analysis) -> None:
         if not (self.enabled and self.include_summary):
             return
         when = _dt(m.received_at)
-        drive_sender = self.redact_fn(m.sender) if self.gdrive_redact else m.sender
-        self._write("쪽지요약", self._summary_line(m, a, m.sender), self._summary_line(m, a, drive_sender), when)
+        self._write("쪽지요약", self._summary_line(m, a), self._summary_line(*self.for_drive(m, a)), when)
 
     def sync_pending(self) -> int:
         """드라이브에 못 올려 이 PC에 쌓아 둔 파일을 드라이브 폴더로 덧붙여 옮김. 옮긴 파일 수."""
