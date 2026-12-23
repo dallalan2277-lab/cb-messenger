@@ -216,7 +216,10 @@ class SettingsDialog(tk.Toplevel):
         ttk.Checkbutton(f, text="드라이브에는 개인정보를 가리고 저장 (전화번호·주민번호·등록한 이름 등) — 권장",
                         variable=self.gdrive_redact).pack(anchor="w", padx=(24, 0), pady=(4, 0))
         ttk.Label(f, foreground="#5f6368", wraplength=640,
-                  text="드라이브에 못 쓰면(동기화 꺼짐 등) 이 PC의 '드라이브_대기' 폴더에 임시로 쌓았다가 다음 감시 시작 때 옮깁니다.").pack(anchor="w", padx=(24, 0))
+                  text="드라이브에 저장하지 못한 쪽지는 이 PC의 '드라이브_대기' 폴더에 보관했다가 다음 감시 시작 때 옮깁니다.").pack(anchor="w", padx=(24, 0))
+        self.gdrive_calendar = tk.BooleanVar(value=s.archive_gdrive_calendar)
+        ttk.Checkbutton(f, text="확정 일정도 함께 저장 (캘린더_일정.txt 한 파일 갱신, 개인정보 가림, 한 PC에서만 켜세요)",
+                        variable=self.gdrive_calendar).pack(anchor="w", padx=(24, 0), pady=(4, 0))
         ttk.Separator(f).pack(fill="x", pady=10)
 
         row = ttk.Frame(f)
@@ -379,6 +382,7 @@ class SettingsDialog(tk.Toplevel):
             "ARCHIVE_GDRIVE": "true" if self.gdrive_on.get() else "false",
             "ARCHIVE_GDRIVE_DIR": self.gdrive_dir.get().strip(),
             "ARCHIVE_GDRIVE_REDACT": "true" if self.gdrive_redact.get() else "false",
+            "ARCHIVE_GDRIVE_CALENDAR": "true" if self.gdrive_calendar.get() else "false",
             "ARCHIVE_FORMAT": self.fmt.get(),
             "ARCHIVE_SUMMARY": "true" if self.summary_on.get() else "false",
             "MAIL_ENABLED": "true" if self.mail_on.get() else "false",

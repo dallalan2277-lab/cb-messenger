@@ -4,6 +4,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.analyzer import Analyzer
@@ -39,6 +41,40 @@ def test_redact():
     assert "010-1234-5678" not in r and "043-123-4567" not in r
     assert "a.b@school.kr" not in r and "김민수" not in r and "15번" not in r
     assert "[전화번호]" in r and "[이름1]" in r
+
+
+@pytest.mark.parametrize("text", [
+    "2026-12-01", "2026-12-01 14:30", "2026-12-01 14:30:05", "2026.12.01", "12/1", "2026-12-01~2026-12-05",
+    "2026-12-01-2026-12-05", "[2026-12-01 11:36:19] 보낸이", "2026-12-01(화) 14:30까지", "2028-02-29",
+    "2026-12-01 1400-1600", "2026-12-02 1400-1600", "2026-12-02\n1400-1600", "09:00 1000-1200", "12/02 0900 1000",
+    "2026-12-01-14:30", "2026-12-01-12-05",
+])
+def test_redact_keeps_dates(text):
+    assert redact(text) == text
+
+
+@pytest.mark.parametrize("number", [      # 모두 지어낸 번호, 은행마다 다른 자릿수 모양
+    "123456-01-234567", "110-123-456789", "1002-123-456789", "123-456789-01-012", "123-456789-12345",
+    "301-1234-5678-91", "3333-01-1234567", "1000-1234-5678",
+    "2026-01-1234567", "2026-12-01-123", "2026-13-01", "123-2026-12-01",      # 연도처럼 시작해도 날짜가 아님
+])
+def test_redact_hides_accounts(number):
+    assert redact(f"입금 {number} 확인") == "입금 [계좌번호] 확인"
+
+
+@pytest.mark.parametrize("text, hidden", [      # 연도처럼 시작하는 번호 뒤에 말이나 숫자가 붙어도 앞자리가 새지 않음
+    ("입금 2026-12-01-123으로 입금", "입금 [계좌번호]-123으로 입금"),
+    ("입금 2026-12-01-1234 확인", "입금 [계좌번호]-1234 확인"),
+    ("행정실 02-123-4567/02-123-4568", "행정실 [전화번호]/[전화번호]"),
+    ("문의:043-123-4567, 02 1234 5678", "문의:[전화번호], [전화번호]"),
+])
+def test_redact_still_hides_like_before(text, hidden):
+    assert redact(text) == hidden
+
+
+def test_redact_date_and_numbers_in_one_line():
+    t = "2026-12-01 14:30까지 농협 301-1234-5678-91 입금, 문의 010-1234-5678 또는 043-123-4567 (2026-12-05 마감)"
+    assert redact(t) == "2026-12-01 14:30까지 농협 [계좌번호] 입금, 문의 [전화번호] 또는 [전화번호] (2026-12-05 마감)"
 
 
 def test_parse_json_loose():

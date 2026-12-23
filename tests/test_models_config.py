@@ -1,6 +1,13 @@
 """모델 슬롯·대체 모델·AI 생략·사용량·설정 저장 테스트"""
+import json
+import queue
 import sys
+import threading
+import time
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -9,6 +16,7 @@ from app.config import Settings, save_env
 from app.llm.base import LLMProvider, LLMError
 from app.llm.factory import FallbackProvider, create_provider, parse_spec
 from app.pipeline import build_pipeline
+from app.runner import Runner
 
 
 class Boom(LLMProvider):
@@ -29,6 +37,7 @@ def _settings(tmp_path, **kw):
     s.db_path = str(tmp_path / "t.db")
     s.analyze_model = s.digest_model = "fake"
     s.fallback_model, s.reasoning = "", "default"
+    s.analyze_effort = s.digest_effort = s.fallback_effort = ""
     s.skip_ai_keywords, s.skip_ai_min_chars = [], 0
     s.include_senders, s.exclude_senders, s.redact_names = [], [], []
     for k, v in kw.items():
@@ -145,3 +154,104 @@ def test_find_claude_checks_official_install_folder(tmp_path, monkeypatch):
     exe.parent.mkdir(parents=True)
     exe.write_bytes(b"")
     assert cc.find_claude() == str(exe)
+
+
+# ---------- 노력치 ----------
+def _cli(monkeypatch, replies):
+    """claude 명령을 흉내 냄. replies: [(종료 코드, stdout, stderr)] → (제공자, 실행한 명령들)"""
+    import subprocess
+    import app.llm.claude_cli_provider as cc
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        rc, out, err = replies.pop(0)
+        return subprocess.CompletedProcess(cmd, rc, out, err)
+
+    monkeypatch.setattr(cc, "find_claude", lambda: "claude")
+    monkeypatch.setattr(cc.subprocess, "run", run)
+    return cc.ClaudeCLIProvider("claude-opus-5-6"), calls
+
+
+OK_OUT = '{"result": "{}", "usage": {}}'
+
+
+def test_claude_effort_is_passed_only_when_chosen(monkeypatch):
+    p, calls = _cli(monkeypatch, [(0, OK_OUT, ""), (0, OK_OUT, ""), (0, '{"type": "result", "result": "{}"}', "")])
+    p.complete("s", "u")
+    assert "--effort" not in calls[0] and calls[0][-2:] == ["--model", "claude-opus-5-6"]
+    p.reasoning = "medium"
+    p.complete("s", "u")
+    assert calls[1][-2:] == ["--effort", "medium"]
+    p.complete_json_image("s", "u", b"x", "image/png")
+    assert calls[2][-2:] == ["--effort", "medium"]
+
+
+def test_old_claude_code_without_effort_still_analyzes(monkeypatch):
+    p, calls = _cli(monkeypatch, [(1, "", "error: unknown option '--effort'"), (0, OK_OUT, ""), (0, OK_OUT, "")])
+    p.reasoning = "high"
+    assert p.complete("s", "u") == "{}"
+    p.complete("s", "u")
+    assert ["--effort" in c for c in calls] == [True, False, False]      # 한 번 알면 다시 묻지 않음
+
+
+def test_unknown_claude_model_is_explained_in_korean(monkeypatch):
+    msg = "There's an issue with the selected model (x). It may not exist or you may not have access to it."
+    p, _ = _cli(monkeypatch, [(1, json.dumps({"is_error": True, "result": msg}), "")])
+    with pytest.raises(LLMError, match="쓸 수 없습니다"):
+        p.complete("s", "u")
+
+
+def test_each_slot_uses_its_own_effort(tmp_path):
+    s = _settings(tmp_path, analyze_model="fake:a", digest_model="fake:a", fallback_model="fake:b",
+                  analyze_effort="low", digest_effort="low", fallback_effort="high")
+    p = create_provider(s, s.analyze_model)
+    assert (p.primary.reasoning, p.fallback.reasoning) == ("low", "high")
+    an = build_pipeline(s).analyzer
+    assert an.digest_provider is an.provider
+    s.digest_effort = "medium"              # 모델은 같아도 노력치가 다르면 따로 만듦
+    assert build_pipeline(s).analyzer.digest_provider is not an.provider
+    assert create_provider(s, s.digest_model, slot="digest").primary.reasoning == "medium"
+
+
+# ---------- 밀린 쪽지 바로 다시 분석 ----------
+def test_runner_retries_backlog_right_after_start_but_not_twice(tmp_path):
+    """설정을 저장해 감시가 다시 켜지면 10분을 기다리지 않음. 옛 감시가 분석 중이면 끝난 뒤에"""
+    calls = []
+    pipe = SimpleNamespace(analyzer=SimpleNamespace(provider=Ok("m")), archiver=None, storage=None,
+                           retry_failed=lambda stopped: calls.append(stopped()) or 1)
+    changed = []
+    r = Runner(_settings(tmp_path), on_change=lambda: changed.append(1), pipeline=pipe)
+    r.q = SimpleNamespace(get=_empty_after(0.01), qsize=lambda: 0)
+    t = threading.Thread(target=r._worker, daemon=True)
+    with Runner._ai_lock:                   # 옛 감시가 하던 분석
+        t.start()
+        time.sleep(0.15)
+        assert calls == []
+    for _ in range(100):
+        if changed:
+            break
+        time.sleep(0.02)
+    time.sleep(0.1)
+    r.stop()
+    t.join(2)
+    assert calls == [False] and changed == [1]
+
+
+def _empty_after(sec):
+    def get(timeout=None):
+        time.sleep(sec)
+        raise queue.Empty
+    return get
+
+
+def test_retry_failed_stops_when_watch_is_replaced(tmp_path):
+    from app.models import Message
+    pipe = build_pipeline(_settings(tmp_path))
+    for i in range(3):
+        pipe.storage.add_message(Message(source="manual", sender="가상", body=f"가상 쪽지 {i}", received_at="2026-12-22 09:00"))
+    left = len(pipe.storage.unanalyzed_messages())
+    assert left == 3
+    seen = iter([False, True])
+    assert pipe.retry_failed(lambda: next(seen)) == 1
+    assert len(pipe.storage.unanalyzed_messages()) == 2

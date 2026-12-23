@@ -1,11 +1,13 @@
 """수집 → 필터 → 저장 → 개인정보 가리기 → AI 분석 → 알림 흐름."""
 from __future__ import annotations
 
+import json
 import logging
 import re
+from dataclasses import replace
 
 from .analyzer import Analyzer
-from .event_match import classify
+from .event_match import classify, same_plan
 from .config import Settings
 from .llm.factory import create_provider, parse_spec
 from .models import Analysis, Message
@@ -87,18 +89,50 @@ class Pipeline:
     def text_for_ai(self, m: Message) -> str:
         return redact(m.body, self.s.redact_names) if self.s.redact_enabled else m.body
 
-    def _seen_before(self, m: Message) -> bool:
-        """쪽지는 다시 열어 보기만 해도 창이 떠서 수집기가 새 쪽지로 읽음 → 이미 저장된 것과 같으면 건너뜀.
-        (처음엔 알림 창의 잘린 본문만 저장됐다면 더 긴 본문으로 보충만 하고 AI 는 다시 부르지 않음)"""
+    def _saved_before(self, m: Message) -> dict | None:
+        """쪽지는 다시 열어 보기만 해도 창이 떠서 수집기가 새 쪽지로 읽음 → 이미 저장된 같은 쪽지를 찾음"""
         if m.source != "eztalk":
-            return False
-        old = self.storage.find_similar_message(m.source, m.sender, m.body)
-        if not old:
-            return False
-        if len(self.storage.body_key(m.body)) > len(self.storage.body_key(old["body"])):
-            self.storage.update_message_body(old["id"], m.body)
-        log.info("예전에 받은 쪽지라 건너뜀 (message_id=%s)", old["id"])
-        return True
+            return None
+        return self.storage.find_similar_message(m.source, m.sender, m.body, replaces=m.replaces)
+
+    def _reopened(self, m: Message, old: dict) -> Analysis | None:
+        """이미 저장된 쪽지를 메신저에서 연 것. 저장된 글보다 길면(알림 창의 미리보기였음) 전체 원문으로 바꾸고
+        요약·할 일·일정도 전체 원문으로 다시 분석함. 길지 않으면 AI 는 부르지 않음."""
+        size = lambda b: len(self.storage.body_key(b))  # noqa: E731
+        head = re.match(r"\[제목\] [^\n]*\n", old["body"])
+        body = head.group(0) + m.body if head and not m.body.startswith("[제목] ") else m.body
+        if size(m.body) <= size(old["body"]):
+            if not m.preview and old["preview"]:      # 미리보기가 이미 전체였음 → 표시만 지움 (줄바꿈은 보기 창 쪽이 나음)
+                self.storage.update_message_body(old["id"], body if size(m.body) == size(old["body"]) else old["body"])
+            log.info("예전에 받은 쪽지라 건너뜀 (message_id=%s)", old["id"])
+            return None
+        m.id = old["id"]
+        self.storage.update_message_body(old["id"], body, reanalyze=True, preview=m.preview, external_id=m.external_id)
+        log.info("전체 원문으로 바꾸고 다시 분석 (message_id=%s)", old["id"])
+        full = self.storage.message_obj(old["id"])
+        if self._archive_on(full):
+            self.archiver.save_message(replace(full, room=f"{full.room or '쪽지'} · 전체 원문"))
+        return self._reanalyze_full(full)
+
+    def _reanalyze_full(self, m: Message) -> Analysis | None:
+        """원문이 길어진 쪽지를 다시 분석. AI 가 실패하면 옛 요약을 두고 표시를 남겨 retry_failed 가 다시 함"""
+        try:
+            if self.skip_ai(m):        # 토큰 절약 규칙은 그대로: 미리보기를 AI 가 이미 읽었으면 그 요약을 둠
+                self.storage.clear_reanalyze(m.id, m.body)
+                now = self.storage.get_message(m.id) or {}
+                if now.get("ai_provider") not in (None, "rule"):
+                    return None
+                a = self.analyze_saved(m)
+                self.storage.delete_older_analyses(m.id)
+                return a
+            a = self.reanalyze(m.id, only_new_events=True)
+            if self._archive_on(m):
+                self.archiver.save_analysis(m, a)
+            return a
+        except Exception as e:  # noqa: BLE001  (네트워크·한도 등)
+            log.error("전체 원문 다시 분석 실패 (message_id=%s): %s", m.id, e)
+            self.last_ai_error = str(e)
+            return None
 
     def handle(self, m: Message) -> Analysis | None:
         """새 메시지 1건 처리. 중복이거나 필터에 걸리면 None."""
@@ -108,8 +142,12 @@ class Pipeline:
         if self.is_from_me(m):
             log.info("내가 보낸 쪽지라 건너뜀")
             return None
-        if self._seen_before(m):
-            return None  # 예전에 받은 쪽지를 메신저에서 다시 열어 본 것
+        old = self._saved_before(m)
+        if old:
+            return self._reopened(m, old)  # 예전에 받은 쪽지를 메신저에서 다시 열어 본 것
+        if m.reopened:
+            log.info("감시를 켜기 전에 받은 쪽지를 다시 열어 봐서 건너뜀")
+            return None
         if self.storage.add_message(m) is None:
             return None  # 이미 처리한 메시지
         if self._archive_on(m):
@@ -157,7 +195,15 @@ class Pipeline:
             return None
         return self.storage.detect_cancellation(message_id=m.id, text=m.body, ref_date=(m.received_at or "")[:10])
 
-    def _suggest_events(self, m: Message, a: Analysis) -> int:
+    def _known_events(self, message_id: int) -> list[dict]:
+        """지난 분석이 이미 찾았던 일정들"""
+        try:
+            rows = json.loads((self.storage.get_message(message_id) or {}).get("ai_events") or "[]")
+        except (TypeError, ValueError):
+            return []
+        return [r for r in rows if isinstance(r, dict) and r.get("title") and r.get("date")]
+
+    def _suggest_events(self, m: Message, a: Analysis, known: list[dict] | None = None) -> int:
         """AI 가 뽑은 일정을 바탕화면 캘린더에 '제안'(또는 바로 확정)으로 올림.
         취소 안내를 먼저 확인해서, 취소된 그 일정을 AI 가 또 일정으로 뽑았으면 제안하지 않음."""
         if not self.s.calendar_auto_suggest:
@@ -171,6 +217,12 @@ class Pipeline:
                 continue
             if cancelled and classify(vars(e), cancelled)[0] == "same":   # 시각이 다른 오후 일정 등은 그대로 제안
                 continue
+            old = max((k for k in known or [] if same_plan(vars(e), k)), default=None,
+                      key=lambda k: k.get("start_time") == e.start_time)
+            if old is not None:      # 이미 제안했던 것 (그 뒤에 확정·수정·삭제했을 수 있음) → 다시 제안하지 않고 빈칸만 채움
+                known.remove(old)    # 하나에 하나씩만 짝지음: 전체 원문에서 둘째 '회의'가 나오면 새로 제안
+                self.storage.fill_suggested_event(m.id, vars(e))
+                continue
             note = e.note or a.summary
             result = self.storage.suggest_event(title=e.title, date=e.date, start_time=e.start_time,
                                                 end_time=e.end_time, location=e.location, note=note,
@@ -180,29 +232,44 @@ class Pipeline:
                 n += 1
         return n
 
-    def reanalyze(self, message_id: int) -> Analysis:
+    def reanalyze(self, message_id: int, only_new_events: bool = False) -> Analysis:
         """저장된 쪽지·메일을 지금 설정의 AI 로 다시 분석 (예전 분석은 새 결과가 나온 뒤에만 지움).
-        알림은 다시 보내지 않고, 새로 찾은 일정은 지금처럼 '제안'으로 올림(같은 일정이 있으면 건너뜀)."""
+        알림은 다시 보내지 않고, 새로 찾은 일정은 지금처럼 '제안'으로 올림(같은 일정이 있으면 건너뜀).
+        only_new_events: 지난 분석이 이미 찾았던 일정은 다시 제안하지 않음 (원문이 채워져 저절로 다시 분석할 때)."""
         m = self.storage.message_obj(message_id)
         if m is None:
             raise ValueError("메시지를 찾을 수 없습니다.")
+        known = self._known_events(m.id) if only_new_events else None
         a = self.analyzer.analyze(m, text_for_ai=self.text_for_ai(m))
+        now = self.storage.message_obj(m.id)
+        if now is None or now.body != m.body:
+            return a        # AI 를 기다리는 사이 전체 원문으로 바뀜 → 옛 글로 만든 요약을 덮어쓰지 않음
         new_id = self.storage.add_analysis(a)
         self.storage.delete_older_analyses(m.id, new_id)
-        self._suggest_events(m, a)
+        self.storage.clear_reanalyze(m.id, m.body)
+        self._suggest_events(m, a, known)
         return a
 
-    def retry_failed(self) -> int:
+    def retry_failed(self, stopped=lambda: False) -> int:
+        """분석하지 못한 쪽지를 다시 분석. stopped() 가 참이 되면 남은 것은 두고 멈춤 (설정을 바꿔 새 감시가 이어받을 때)"""
         n = 0
         for m in self.storage.unanalyzed_messages():
+            if stopped():
+                return n
             if self.analyze_saved(m):
+                self.storage.clear_reanalyze(m.id, m.body)
+                n += 1
+        for m in self.storage.messages_to_reanalyze():
+            if stopped():
+                return n
+            if self._reanalyze_full(m):
                 n += 1
         return n
 
 
 def build_pipeline(settings: Settings, storage: Storage | None = None,
                    notify_levels: tuple[str, ...] | None = None) -> Pipeline:
-    """설정의 모델 슬롯(분석·브리핑·대체·사고 수준)대로 파이프라인을 조립합니다."""
+    """설정의 모델 슬롯(분석·브리핑·대체·노력치)대로 파이프라인을 조립합니다."""
     storage = storage or Storage(settings.db_path)
 
     def on_usage(purpose, p):
@@ -210,12 +277,13 @@ def build_pipeline(settings: Settings, storage: Storage | None = None,
         storage.add_usage(purpose, p.name, p.model, u.get("input_tokens", 0), u.get("output_tokens", 0))
 
     analyze_p = create_provider(settings, settings.analyze_model)
-    same = parse_spec(settings.digest_model) == parse_spec(settings.analyze_model)
+    same = (parse_spec(settings.digest_model) == parse_spec(settings.analyze_model)
+            and settings.effort_for("digest") == settings.effort_for("analyze"))
     from .analyzer import school_profile_dict
     analyzer = Analyzer(
         analyze_p, role=settings.user_role, on_usage=on_usage, school_profile=school_profile_dict(settings),
         digest_provider=analyze_p if same else None,
-        digest_factory=None if same else (lambda: create_provider(settings, settings.digest_model)),
+        digest_factory=None if same else (lambda: create_provider(settings, settings.digest_model, slot="digest")),
     )
     from .extensions.archive import build_archiver
     archiver = build_archiver(settings, redact_fn=lambda t: redact(t, settings.redact_names))

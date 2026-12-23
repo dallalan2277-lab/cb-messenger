@@ -136,6 +136,14 @@ def classify(new: dict, old: dict) -> tuple[str, float, str]:
     return "maybe", score, "제목이 비슷해 확인이 필요해요."
 
 
+def same_plan(new, old):
+    """한 원문을 두 번 분석했을 때 같은 일정인지: 제목·날짜가 같고 시각·장소가 어긋나지 않음 (짧은 제목도, 한쪽이 비어도 됨)"""
+    key = title_key(new.get("title"))
+    return bool(key and key == title_key(old.get("title")) and new.get("date") and new.get("date") == old.get("date")
+                and time_rel(new.get("start_time"), old.get("start_time")) != "differ"
+                and place_rel(new.get("location"), old.get("location")) != "differ")
+
+
 def best_matches(new, olds):
     """같은 날짜의 후보를 (기존 일정, 판정, 점수, 이유)로 점수순 반환."""
     matches = []

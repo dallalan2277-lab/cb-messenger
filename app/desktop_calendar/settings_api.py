@@ -19,16 +19,18 @@ from typing import Callable
 
 from .. import __version__
 
-REASONING_LABELS = {"default": "기본값", "low": "낮음", "medium": "중간", "high": "높음"}
-MODEL_HINTS = {
-    "chatgpt_plan": [],
-    "claude_cli": ["haiku", "sonnet", "opus"],
-    "openai": ["gpt-5-mini", "gpt-5"],
-    "claude": ["claude-haiku-5-5", "claude-sonnet-5-5"],
-    "fake": [],
-}
+EFFORT_LABELS = {"default": "기본값", "low": "낮음", "medium": "중간", "high": "높음"}
+EFFORT_SLOTS = ("analyze", "digest", "fallback")
 MAIL_INTERVALS = ("1", "2", "5", "10")
 _MODEL_RE = re.compile(r"[A-Za-z0-9._\-\[\]]{1,80}")
+
+
+def _model_choices() -> dict:
+    """제공자별로 고를 수 있는 모델 {제공자: [{id, label}]}. ChatGPT 구독은 로그인한 계정에 물어봄(chatgpt_models)"""
+    from ..llm.claude_cli_provider import CLAUDE_MODELS
+    claude = [{"id": k, "label": v} for k, v in CLAUDE_MODELS]
+    return {"chatgpt_plan": [], "claude_cli": claude, "claude": claude,
+            "openai": [{"id": m, "label": m} for m in ("gpt-5-mini", "gpt-5")], "fake": []}
 
 
 def _b(v) -> str:
@@ -88,7 +90,7 @@ class SettingsAPI:
     def load(self) -> dict:
         from ..config import REASONING_LEVELS, get_settings
         from ..extensions.archive import DRIVE_SUBDIR, find_gdrive_root
-        from ..llm.factory import PROVIDERS, PROVIDER_LABELS
+        from ..llm.factory import EFFORT_PROVIDERS, PROVIDERS, PROVIDER_LABELS
         from ..notify_policy import SCOPE_LABELS
         s = get_settings(reload=True)
         root = find_gdrive_root()
@@ -98,13 +100,15 @@ class SettingsAPI:
         return {
             "version": __version__, "theme": self._theme(), "in_calendar": self._in_calendar,
             "providers": [{"id": p, "label": PROVIDER_LABELS[p]} for p in PROVIDERS],
-            "reasoning_levels": [{"id": lv, "label": REASONING_LABELS.get(lv, lv)} for lv in REASONING_LEVELS],
-            "model_hints": MODEL_HINTS,
+            "effort_levels": [{"id": lv, "label": EFFORT_LABELS.get(lv, lv)} for lv in REASONING_LEVELS],
+            "effort_providers": list(EFFORT_PROVIDERS),
+            "model_hints": _model_choices(),
             "models": {"analyze": s.analyze_model, "digest": s.digest_model, "fallback": s.fallback_model,
-                       "reasoning": s.reasoning if s.reasoning in REASONING_LEVELS else "default"},
+                       "efforts": {slot: s.effort_for(slot) for slot in EFFORT_SLOTS}},
             "skip": {"keywords": ",".join(s.skip_ai_keywords), "min_chars": int(s.skip_ai_min_chars)},
             "archive": {"local_on": s.archive_local_enabled, "local_dir": s.archive_local_dir,
                         "gdrive_on": s.archive_gdrive_enabled, "gdrive_dir": s.archive_gdrive_dir,
+                        "gdrive_calendar": s.archive_gdrive_calendar,
                         "gdrive_hint": gdrive_hint, "gdrive_redact": s.archive_gdrive_redact,
                         "format": s.archive_format if s.archive_format in ("txt", "md") else "txt",
                         "summary_on": s.archive_include_summary},
@@ -195,15 +199,14 @@ class SettingsAPI:
             min_chars = max(0, min(200, int(skip.get("min_chars") or 0)))
         except (TypeError, ValueError):
             min_chars = 0
-        reasoning = str(models.get("reasoning") or "default")
         fmt = str(arc.get("format") or "txt")
         updates = {
             "AI_ANALYZE": analyze, "AI_DIGEST": digest, "AI_FALLBACK": fallback,
-            "AI_REASONING": reasoning if reasoning in REASONING_LEVELS else "default",
             "SKIP_AI_KEYWORDS": ",".join(k.strip() for k in _one_line(skip.get("keywords"), 1000).split(",") if k.strip()),
             "SKIP_AI_MIN_CHARS": str(min_chars),
             "ARCHIVE_LOCAL": _b(arc.get("local_on")), "ARCHIVE_LOCAL_DIR": _path_line(arc.get("local_dir")),
             "ARCHIVE_GDRIVE": _b(arc.get("gdrive_on")), "ARCHIVE_GDRIVE_DIR": _path_line(arc.get("gdrive_dir")),
+            "ARCHIVE_GDRIVE_CALENDAR": _b(arc.get("gdrive_calendar")),
             "ARCHIVE_GDRIVE_REDACT": _b(arc.get("gdrive_redact")),
             "ARCHIVE_FORMAT": fmt if fmt in ("txt", "md") else "txt",
             "ARCHIVE_SUMMARY": _b(arc.get("summary_on")),
@@ -219,6 +222,10 @@ class SettingsAPI:
             "MY_NAMES": ",".join(n.strip() for n in _one_line(school.get("my_names"), 200).split(",") if n.strip()),
             "SCHOOL_DUTIES": _comma_lines(school.get("duties")), "SCHOOL_SENDERS": _comma_lines(school.get("senders")),
         }
+        efforts = models.get("efforts")
+        for slot in EFFORT_SLOTS if isinstance(efforts, dict) else ():
+            if efforts.get(slot) in REASONING_LEVELS:      # 안 왔거나 모르는 값이면 기존 값 그대로
+                updates[f"AI_{slot.upper()}_EFFORT"] = efforts[slot]
         sticky = d.get("sticky")
         if isinstance(sticky, dict):           # 메모 탭 값이 안 왔으면(옛 화면) 기존 값을 그대로 둠
             for env_key, key, allowed, default in (("STICKY_COLOR", "color", STICKY_COLOR_NAMES, "yellow"),
@@ -327,6 +334,20 @@ class SettingsAPI:
             return {"options": [], "error": f"모델 목록을 불러오지 못했습니다: {e}"}
         self._models_cache = (time.time(), options)
         return {"options": options, "error": ""}
+
+    def check_model(self, spec: str = "") -> dict:
+        """직접 적은 모델 이름이 실제로 답하는지 짧게 한 번 물어봄 (쪽지 내용은 보내지 않음)"""
+        from ..config import get_settings
+        from ..llm.factory import create_provider
+        try:
+            p = create_provider(get_settings(reload=True), self._spec(spec), with_fallback=False)
+            p.reasoning = "default"
+            if hasattr(p, "timeout"):
+                p.timeout = 60
+            p.complete("짧게 답하세요.", "'확인'이라고만 답하세요.", max_tokens=20)
+        except Exception as e:  # noqa: BLE001  (없는 모델·로그인·한도·네트워크)
+            return {"ok": False, "error": str(e)[:300] or "답하지 않았습니다."}
+        return {"ok": True, "error": ""}
 
     # ---------- Claude 구독 (공식 Claude Code) ----------
     def claude_status(self, refresh: bool = False) -> dict:

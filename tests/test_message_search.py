@@ -84,7 +84,7 @@ def test_old_done_unanalyzed_and_order(tmp_path):
     assert by[raw]["importance"] == "" and by[raw]["summary"] == "" and by[raw]["action_items"] == []
     assert by[old]["action_items"] == ["가상 할 일"] and by[old]["school_relevance"] == "학교 업무"
     keys = {"id", "sender", "room", "received_at", "source", "subject", "done", "importance", "category",
-            "summary", "action_items", "deadline", "school_relevance", "snippet"}
+            "summary", "action_items", "deadline", "school_relevance", "snippet", "preview"}
     assert set(rows[0]) == keys
 
 

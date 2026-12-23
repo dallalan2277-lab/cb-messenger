@@ -51,6 +51,7 @@ DEFAULT_PREFS = {
     "calendar_layout": "fit", # fit | expanded | custom(주 사이 경계를 끌어서 맞춤)
     "calendar_lines": 6,       # expanded 일 때 칸마다 보일 줄 수: 4 | 6 | 8
     "calendar_row_px": 0,      # custom 일 때 한 주(줄)의 높이(px, 40~600). 0 = 아직 안 정함
+    "fetch_notice_seen": False,  # [밀린 쪽지 가져오기] 첫 안내를 봤는지
     "last_import": None,     # 마지막으로 파일에서 가져온 묶음 {batch, name, count, at} — 되돌리기용
     "update_notified": "",   # Windows 알림을 이미 띄운 새 버전 (버전마다 한 번만)
     "update_dismissed": "",  # 달력 위 '새 버전' 안내 띠에서 [나중에] 누른 버전 (그 버전은 다시 안 띄움)
@@ -210,6 +211,8 @@ class CalendarAPI:
             out["details"] = []
         out["ai_model"] = f"{m.get('ai_provider') or ''}:{m.get('ai_model') or ''}".strip(":")
         out["done"] = bool(out["done"])
+        out["preview"] = bool(m.get("preview"))
+        out["verified"] = None if out["verified"] is None else bool(out["verified"])   # DB 는 0/1, 화면은 false 를 봄 (분석 전이면 None)
         out["events"] = [_public(e) for e in self._storage.calendar_events("0000-01-01", "9999-12-31", include_dismissed=False)
                          if e.get("message_id") == int(message_id)]
         return out
@@ -373,6 +376,17 @@ class CalendarAPI:
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": str(e)}
         return {"ok": True}
+
+    def fetch_unread(self) -> dict:
+        """[밀린 쪽지 가져오기]: 메신저에서 안 읽은 쪽지를 하나씩 열어 원문을 모음 (진행은 status()["fetch"])"""
+        if not self._runner:
+            return {"ok": False, "error": "쪽지 감시가 꺼져 있어 가져올 수 없어요."}
+        return self._runner.fetch_unread()
+
+    def fetch_stop(self) -> dict:
+        if self._runner:
+            self._runner.fetch_stop()
+        return {"ok": bool(self._runner)}
 
     def check_mail_now(self) -> dict:
         return {"ok": bool(self._runner and self._runner.check_mail_now())}

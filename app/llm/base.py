@@ -20,7 +20,7 @@ class LLMProvider(ABC):
 
     def __init__(self, model: str):
         self.model = model
-        self.reasoning: str = "default"         # default|low|medium|high (지원하는 제공자만 적용)
+        self.reasoning: str = "default"         # 노력치 default|low|medium|high (지원하는 제공자만 적용)
         self.last_usage: dict = {}              # 마지막 호출의 토큰 사용량 {input_tokens, output_tokens}
 
     @property

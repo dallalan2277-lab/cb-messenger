@@ -11,6 +11,7 @@
   python main.py mail-check                  # 메일 지금 한 번 확인·분석
   python main.py watch                       # [Windows] 쪽지 감시 + 메일 확인 + 원문 보관
   python main.py archive-sync                # 드라이브에 못 올린 기록 옮기기
+  python main.py archive-rebuild             # 드라이브 쪽지 파일을 이 PC 원본으로 다시 만들어 보기 (--apply 로 바꾸기)
   python main.py calendar --watch            # [Windows] 바탕화면 캘린더 + 메신저 감시
   python main.py startup                     # [Windows] 로그인할 때 자동으로 켜기 (--off 로 해제)
   python main.py chatgpt-login               # ChatGPT 구독(Plus/Pro)으로 로그인
@@ -258,6 +259,12 @@ def cmd_archive_sync(args):
         print("알림:", pipe.archiver.status["last_error"])
 
 
+def cmd_archive_rebuild(args):
+    from app.extensions.archive_rebuild import run
+    if not run(get_settings(), apply=args.apply, out=args.out):
+        sys.exit(1)
+
+
 def cmd_chatgpt_login(args):
     from app.llm.chatgpt_auth import ChatGPTSession, MANAGE_USAGE_URL
     print("브라우저에서 ChatGPT 계정으로 로그인하고 권한을 허용하세요...")
@@ -311,7 +318,7 @@ def cmd_models(args):
     print(f"  분석 모델 (메시지마다) : {_slot_text(s.analyze_model)}")
     print(f"  브리핑 모델 (하루 정리) : {_slot_text(s.digest_model)}")
     print(f"  대체 모델 (실패 시)     : {_slot_text(s.fallback_model)}")
-    print(f"  사고 수준               : {s.reasoning}")
+    print("  노력치 (분석/브리핑/대체): " + " / ".join(s.effort_for(x) for x in ("analyze", "digest", "fallback")))
     print(f"  AI 생략 규칙            : {s.skip_ai_min_chars}자 미만 / 키워드 {s.skip_ai_keywords or '없음'}")
 
 
@@ -442,6 +449,10 @@ def main(argv=None):
     st.add_argument("--no-watch", action="store_true", help="캘린더만 (메신저 감시 없이)")
     st.set_defaults(func=cmd_startup)
     sub.add_parser("archive-sync", help="드라이브에 못 올린 기록 옮기기").set_defaults(func=cmd_archive_sync)
+    ar = sub.add_parser("archive-rebuild", help="드라이브 쪽지 파일을 이 PC 원본(DB)에서 다시 만들기")
+    ar.add_argument("--apply", action="store_true", help="백업한 뒤 드라이브 파일을 실제로 바꿈 (안 쓰면 비교만)")
+    ar.add_argument("--out", default="", help="새 파일·백업을 둘 폴더 (기본: 자료 폴더의 backup)")
+    ar.set_defaults(func=cmd_archive_rebuild)
     sub.add_parser("gui", help="테스트 화면").set_defaults(func=cmd_gui)
     sub.add_parser("settings", help="[Windows] 설정 창 (AI 연결·모델·저장·메일·알림·학교 정보)").set_defaults(func=cmd_settings)
     sub.add_parser("models", help="현재 모델 설정 보기").set_defaults(func=cmd_models)
