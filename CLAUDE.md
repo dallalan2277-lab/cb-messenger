@@ -87,10 +87,10 @@ app/paths.py                실행 위치·자료 위치. 개발: 저장소 폴�
 - 공휴일(`holidays_kr.json`)은 기억으로 넣지 말고 월력요항 등 출처를 확인해서 추가.
 
 ## 위임 기준 (이 프로젝트)
-공통 규칙(Claude 총괄, 구현 제미나이 하이드로젠·리뷰 네온·의견 교환 카본 등. **GPT·Codex는 2026-11-27부터 쓰지 않음**)은 `~/.claude/CLAUDE.md` 의 pc-settings 구역에 있음.
+공통 규칙(Claude 총괄, 구현 제미나이 하이드로젠·리뷰 네온·의견 교환 카본 등. **GPT·Codex는 2026-11-30부터 다시 씀**, 맡기는 일은 그 문서의 표대로)은 `~/.claude/CLAUDE.md` 의 pc-settings 구역에 있음.
 - 원본은 저장소 `pc-settings/claude-global.md`(Claude 용)·`codex-global.md`(Codex 용). `pc-settings/sync.ps1`(= `9_PC설정맞추기.bat`, Claude Code 시작 때 SessionStart hook 으로 자동 실행)이 `~/.claude/CLAUDE.md`·`~/.codex/AGENTS.md` 의 표시 구역과 `~/.codex/config.toml` 맨 위(모델·사고 수준)를 맞춤. 자세한 것은 `docs/다른PC_설정.md`.
 - 규칙을 바꿀 때는 원본을 고치고 sync 실행 후 커밋 (`~/.claude/CLAUDE.md` 를 직접 고치면 다음 동기화 때 덮어써짐). `[pc-settings]` 로 시작하는 줄이 보이면 바뀐 내용을 사용자에게 쉬운 말로 알릴 것.
-- 저장소 맨 위 `AGENTS.md` 는 Codex 용 짧은 안내(Codex를 안 쓰는 동안은 보관용).
+- 저장소 맨 위 `AGENTS.md` 는 Codex 용 짧은 안내(Codex 가 이 저장소에서 일할 때 자동으로 읽음).
 - 이 프로젝트의 **중요 변경(→ 제미나이 네온 검토, 설계 판단이 걸리면 카본에게 2차 의견)**: 로그인·토큰(`llm/chatgpt_auth.py`·`chatgpt_plan_provider.py`), IMAP·디코딩(`collectors/naver_mail.py`·`mail_content.py`), `redact.py`, `secrets_store.py`, `analyzer.py` 의 근거 확인·글 속 지시 무시, `storage.py` 마이그레이션. 그 밖의 분명한 구현·테스트(`calendar.html`·`api.py`·`ics_export.py` 등)는 하이드로젠.
 - **위임하지 않음 (Claude 가 직접 + 사용자 PC 확인)**: `eztalk_collector.py`·`eztalk_parse.py`(실제 메신저 창 구조는 사용자 PC 에서만 확인 가능), `desktop_calendar/widget.py`(Win32 창 동작), tkinter 화면 모양, 설계 규칙·분석 스키마 변경 결정.
 - **외부 AI(제미나이 등)에 넘기지 않을 것**: 실제 쪽지·메일 원문, `.env`, `data/`(DB·쪽지기록), `messenger-check --raw` 출력, 토큰·비밀번호. 넘기면 그 회사 서버(Google 등)로 전송됨 → 재현이 필요하면 가상 예시로 바꿔서.
