@@ -24,8 +24,7 @@
 | 제미나이 아르곤 | 창의적 발상, 글쓰기 |
 - 제미나이 사고 수준은 모두 HIGH (2026-11-22, 카본 2026-11-27). Gemini 3.8 Flash는 쓰지 않는다.
 - Codex에서 표 밖의 모델은 사용자가 지정할 때만 쓴다. **gpt-6-luna는 사용 금지**(사용자가 콕 집을 때만).
-- **위임 명령을 쓰기 전에 `delegation` 스킬을 읽는다** (2026-12-13 전역 지침에서 옮김). T3 Code 세션은 `delegate_task`, 그 밖의 세션은 `codex exec`·`agy -p`, Codex와 협업·교차검증은 `cc-bridge`이고, 정확한 명령·모델 이름·그림 의뢰 문구·결과 확인 방법이 그 스킬에 있다. 스킬이 안 보이면 `~/projects/agent-skills/skills/delegation/SKILL.md`를 직접 읽는다.
-- `cc-bridge`는 항상 읽기 전용으로 돌리고, `parallel`·`crosscheck`·`debate`는 사용자가 직접 요청할 때만 쓴다.
+- **위임 명령을 쓰기 전에 `delegation` 스킬을 읽는다** (2026-12-13 전역 지침에서 옮김). T3 Code 세션은 `delegate_task`, 그 밖의 세션은 `codex exec`·`agy -p`이고, 정확한 명령·모델 이름·그림 의뢰 문구·결과 확인 방법이 그 스킬에 있다. 스킬이 안 보이면 `~/projects/agent-skills/skills/delegation/SKILL.md`를 직접 읽는다.
 - 프로젝트 폴더의 CLAUDE.md에 다른 기준이 있으면 그쪽을 우선한다.
 
 ## 학습지·수업 화면 만들기 (어느 폴더 세션이든 공통, 2026-11-30)
@@ -39,8 +38,8 @@
 - Codex·제미나이도 각자 전역 지침에 같은 규칙이 있다(설치 이름은 `codex`, `antigravity`). 화면 구현을 맡길 때 지시문에 디자인 방향을 적어 주면 그쪽은 그 방향 안에서 Impeccable로 점검한다.
 
 ## 옛 AI 브릿지 `ai-bridge` (2026-12-01부터 보관용)
-- **새 작업에는 쓰지 않는다** (2026-12-01 사용자 결정, `agy -p`·`cc-bridge`로 대신). 옛 T번호 기록(`ai-bridge/projects/<프로젝트>/tasks/T번호/`)은 지우지 않고, 지난 결정의 근거를 찾을 때나 사용자가 "브릿지 T번호 검토해 줘"처럼 콕 집을 때만 그 폴더의 보고서를 읽는다.
-- `agy`가 없는 PC에서 제미나이에게 맡길 때만 옛 방식을 쓴다(방법은 `delegation` 스킬 5절).
+- **새 작업에는 쓰지 않는다** (2026-12-01 사용자 결정, `agy -p`로 대신). 옛 T번호 기록(`ai-bridge/projects/<프로젝트>/tasks/T번호/`)은 지우지 않고, 지난 결정의 근거를 찾을 때나 사용자가 "브릿지 T번호 검토해 줘"처럼 콕 집을 때만 그 폴더의 보고서를 읽는다.
+- `agy`가 없는 PC에서 제미나이에게 맡길 때만 옛 방식을 쓴다(방법은 `delegation` 스킬의 "옛 `ai-bridge` 방식" 절).
 
 ## 개인 스킬 (2026-12-05)
 - Claude·Codex·제미나이 개인 스킬의 원본은 비공개 저장소 `agent-skills`(보통 `~/projects/agent-skills`) 한 곳이다. 스킬을 만들거나 고칠 때는 그 저장소에서 고치고 커밋·푸시한다. 각 AI의 스킬 폴더(`~/.claude/skills`, `~/.agents/skills`, `~/.gemini/config/skills`)를 직접 고치지 않는다(다음 동기화 때 덮어써짐).
