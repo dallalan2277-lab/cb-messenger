@@ -75,3 +75,6 @@
 - 유튜브 영상·소리 원본이 필요하면 화면 조작이나 다운로더 앱 대신 `yt-dlp` 명령으로 받는다(`ffmpeg`·`ffprobe`도 함께 쓴다). 기본: `yt-dlp -S "res:720,vcodec:h264,acodec:m4a" --merge-output-format mp4 -o "$HOME\Videos\유튜브 저장\%(title)s [%(id)s].%(ext)s" <주소>`. 받기 전에 그 폴더에 같은 `[영상 ID]` 파일이 있는지 본다.
 - 명령이 없으면 직접 깔지 말고 사용자에게 알린다(`winget install -e --id yt-dlp.yt-dlp`, `yt-dlp.FFmpeg`).
 - 받은 영상·음원은 수업 준비·검증에만 쓰고, 저장소에 커밋하거나 다른 곳에 다시 올리지 않는다.
+
+## 악기 원본 음원 (2027-01-02)
+- 현·관·타악·건반·기타·베이스·드럼 등 악기 원본 음원이 필요하면 새로 받기 전에 `~/Music/instrument-samples`(목록 `INDEX.md`)를 먼저 찾고 `instrument-samples` 스킬을 따른다. 원본을 덮어쓰거나 저장소에 커밋하지 않고, 폴더 구조·정션 연결을 바꾸지 않는다.
